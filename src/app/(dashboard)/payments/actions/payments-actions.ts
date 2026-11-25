@@ -1,0 +1,507 @@
+import { supabase } from "@/lib/supabase-browser";
+import { authService } from "@/app/(auth)/login/actions/auth-actions";
+import {
+  BillingSettings,
+  Invoice,
+  InvoiceItem,
+  PaymentStats,
+  InvoicePaymentStatus,
+  PaymentMethod,
+} from "@/models/types";
+
+export interface CreateInvoiceDTO {
+  existingId?: string;
+  invoicePrefix?: string;
+  startingInvoiceNumber?: number;
+  customerName: string;
+  customerPhone?: string;
+  therapist?: string;
+  items: InvoiceItem[];
+  discount?: number;
+  gstRate?: number;
+  paymentStatus: InvoicePaymentStatus;
+  paymentMethod?: PaymentMethod;
+  notes?: string;
+  bookingId?: number;
+}
+
+export const paymentsService = {
+  /**
+   * Fetches billing settings (UPI ID, GSTIN) for this business.
+   */
+  async getBillingSettings(): Promise<BillingSettings> {
+    const profile = await authService.getProfile();
+    const businessId = profile?.businessId;
+
+    const defaultPrefix = (profile?.businessName || "INV")
+      .replace(/[^A-Za-z]/g, "")
+      .slice(0, 3)
+      .toUpperCase() || "INV";
+
+    const defaultSettings: BillingSettings = {
+      businessRef: businessId ? Number(businessId) : undefined,
+      businessName: profile?.businessName || "Spa Management",
+      upiId: "",
+      upiPayeeName: profile?.businessName || "Spa Management",
+      invoicePrefix: defaultPrefix,
+      startingInvoiceNumber: 945,
+      sacCode: "999722",
+      footerNote: "Thank you for visiting. We look forward to seeing you again!",
+      email: profile?.email || "",
+      gstin: profile?.businessGst || "",
+      address: profile?.address || "",
+      phone: profile?.businessPhone || "",
+      defaultGstRate: 18,
+      gstInclusive: false,
+    };
+
+    if (!businessId) return defaultSettings;
+
+    try {
+      const { data, error } = await supabase
+        .from("spa_billing_settings")
+        .select("*")
+        .eq("business_ref", businessId)
+        .maybeSingle();
+
+      if (error || !data) {
+        return defaultSettings;
+      }
+
+      return {
+        businessRef: Number(data.business_ref),
+        businessName: data.business_name || defaultSettings.businessName,
+        upiId: data.upi_id || "",
+        upiPayeeName: data.upi_payee_name || data.business_name || defaultSettings.upiPayeeName,
+        invoicePrefix: data.invoice_prefix || defaultSettings.invoicePrefix,
+        startingInvoiceNumber: Number(data.starting_invoice_number) || 945,
+        sacCode: data.sac_code || defaultSettings.sacCode,
+        footerNote: data.footer_note || defaultSettings.footerNote,
+        email: data.email || defaultSettings.email,
+        gstin: data.gstin || defaultSettings.gstin,
+        address: data.address || defaultSettings.address,
+        phone: data.phone || defaultSettings.phone,
+        defaultGstRate: Number(data.default_gst_rate) || 18,
+        gstInclusive: data.gst_inclusive ?? false,
+      };
+    } catch {
+      return defaultSettings;
+    }
+  },
+
+  /**
+   * Saves or updates billing settings in Supabase.
+   */
+  async saveBillingSettings(settings: BillingSettings): Promise<BillingSettings> {
+    const profile = await authService.getProfile();
+    const businessId = profile?.businessId;
+
+    const payload = {
+      business_ref: businessId,
+      business_name: settings.businessName,
+      upi_id: settings.upiId || null,
+      upi_payee_name: settings.upiPayeeName || null,
+      invoice_prefix: settings.invoicePrefix || "INV",
+      starting_invoice_number: settings.startingInvoiceNumber || 945,
+      sac_code: settings.sacCode || "999722",
+      footer_note: settings.footerNote || null,
+      email: settings.email || null,
+      gstin: settings.gstin || null,
+      address: settings.address || null,
+      phone: settings.phone || null,
+      default_gst_rate: settings.defaultGstRate,
+      gst_inclusive: settings.gstInclusive,
+    };
+
+    try {
+      const { data, error } = await supabase
+        .from("spa_billing_settings")
+        .upsert(payload, { onConflict: "business_ref" })
+        .select()
+        .single();
+
+      if (error) throw new Error(error.message);
+
+      return {
+        businessRef: Number(data.business_ref),
+        businessName: data.business_name,
+        upiId: data.upi_id || "",
+        upiPayeeName: data.upi_payee_name || data.business_name,
+        invoicePrefix: data.invoice_prefix || "INV",
+        startingInvoiceNumber: Number(data.starting_invoice_number) || 945,
+        sacCode: data.sac_code || "999722",
+        footerNote: data.footer_note || "",
+        email: data.email || "",
+        gstin: data.gstin || "",
+        address: data.address || "",
+        phone: data.phone || "",
+        defaultGstRate: Number(data.default_gst_rate) || 18,
+        gstInclusive: data.gst_inclusive ?? false,
+      };
+    } catch {
+      return settings;
+    }
+  },
+
+  /**
+   * Fetches all invoices. Falls back to generating invoices from live Bookings
+   * if `spa_invoices` table is not yet created.
+   */
+  async getInvoices(): Promise<Invoice[]> {
+    const profile = await authService.getProfile();
+    const businessId = profile?.businessId;
+
+    if (!businessId) return [];
+
+    // 1. Try querying spa_invoices table first
+    try {
+      const { data, error } = await supabase
+        .from("spa_invoices")
+        .select("*")
+        .eq("business_ref", businessId)
+        .order("created_at", { ascending: false });
+
+      if (!error && data && data.length > 0) {
+        return data.map((row: any) => ({
+          id: String(row.id),
+          businessRef: Number(row.business_ref),
+          bookingId: row.booking_id ? Number(row.booking_id) : undefined,
+          invoiceNumber: row.invoice_number || `INV-${String(row.id).padStart(4, "0")}`,
+          customerName: row.customer_name || "Guest Customer",
+          customerPhone: row.customer_phone || "-",
+          therapist: row.therapist || "-",
+          serviceDate: row.service_date || row.created_at?.split("T")[0],
+          items: Array.isArray(row.items) ? row.items : [],
+          subtotal: Number(row.subtotal) || 0,
+          discount: Number(row.discount) || 0,
+          taxableAmount: Number(row.taxable_amount) || 0,
+          gstRate: Number(row.gst_rate) || 0,
+          cgst: Number(row.cgst) || 0,
+          sgst: Number(row.sgst) || 0,
+          roundOff: Number(row.round_off) || 0,
+          total: Number(row.total) || 0,
+          paymentStatus: (row.payment_status || "unpaid").toLowerCase() as InvoicePaymentStatus,
+          paymentMethod: row.payment_method as PaymentMethod | undefined,
+          paymentRef: row.payment_ref,
+          paidAt: row.paid_at,
+          notes: row.notes,
+          createdAt: row.created_at || new Date().toISOString(),
+        }));
+      }
+    } catch {
+      // Ignore and fallback to Booking records
+    }
+
+    // 2. Fallback: Query live Bookings and project them as invoices
+    try {
+      const { data: bookingsData } = await supabase
+        .from("Booking")
+        .select("*")
+        .eq("business_ref", businessId)
+        .order("created_at", { ascending: false });
+
+      if (bookingsData && bookingsData.length > 0) {
+        return bookingsData.map((b: any, index: number) => {
+          const totalAmount = Number(b.total_amount || b.rate || 2200);
+          const isPaid = (b.payment_status || "").toLowerCase() === "paid";
+          const serviceName = b.services || b.service_name || "Spa Treatment";
+
+          return {
+            id: `bk-inv-${b.id}`,
+            businessRef: Number(businessId),
+            bookingId: Number(b.id),
+            invoiceNumber: `INV-${new Date(b.created_at || Date.now()).getFullYear()}-${String(index + 1).padStart(3, "0")}`,
+            customerName: b.customer_ref || b.customer_name || "Customer",
+            customerPhone: b.cust_phno || b.phone || "-",
+            therapist: b.therapist || "-",
+            serviceDate: b.available_slot
+              ? new Date(b.available_slot).toISOString().split("T")[0]
+              : b.created_at
+              ? new Date(b.created_at).toISOString().split("T")[0]
+              : new Date().toISOString().split("T")[0],
+            items: [
+              {
+                description: serviceName,
+                qty: 1,
+                rate: totalAmount,
+                amount: totalAmount,
+              },
+            ],
+            subtotal: totalAmount,
+            discount: 0,
+            taxableAmount: totalAmount,
+            gstRate: 0,
+            cgst: 0,
+            sgst: 0,
+            roundOff: 0,
+            total: totalAmount,
+            paymentStatus: isPaid ? "paid" : "unpaid",
+            paymentMethod: isPaid ? "UPI" : undefined,
+            createdAt: b.created_at || new Date().toISOString(),
+          };
+        });
+      }
+    } catch {
+      // Fallback to empty array
+    }
+
+    return [];
+  },
+
+  /**
+   * Computes revenue and tax stats from the current invoices list.
+   */
+  computeStats(invoices: Invoice[]): PaymentStats {
+    const now = new Date();
+    const todayStr = now.toISOString().split("T")[0];
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+
+    let todayCollection = 0;
+    let todayPaidCount = 0;
+    let monthCollection = 0;
+    let monthGst = 0;
+    let unpaidTotal = 0;
+    let unpaidCount = 0;
+    let paidInvoicesCount = 0;
+    let totalPaidRevenue = 0;
+
+    for (const inv of invoices) {
+      if (inv.paymentStatus === "void") continue;
+
+      const invDate = new Date(inv.paidAt || inv.createdAt);
+      const isThisMonth =
+        invDate.getFullYear() === currentYear && invDate.getMonth() === currentMonth;
+      const isToday = (inv.createdAt || "").startsWith(todayStr);
+
+      if (inv.paymentStatus === "paid") {
+        totalPaidRevenue += inv.total;
+        paidInvoicesCount += 1;
+
+        if (isToday) {
+          todayCollection += inv.total;
+          todayPaidCount += 1;
+        }
+
+        if (isThisMonth) {
+          monthCollection += inv.total;
+          monthGst += inv.cgst + inv.sgst;
+        }
+      } else if (inv.paymentStatus === "unpaid") {
+        unpaidTotal += inv.total;
+        unpaidCount += 1;
+      }
+    }
+
+    const averageTicket =
+      paidInvoicesCount > 0 ? Math.round(totalPaidRevenue / paidInvoicesCount) : 0;
+
+    return {
+      todayCollection,
+      todayPaidCount,
+      monthCollection,
+      monthGst,
+      unpaidTotal,
+      unpaidCount,
+      averageTicket,
+    };
+  },
+
+  /**
+   * Helper to generate next invoice number.
+   * Enforces a floor of startSeq (default 945) and increments sequentially.
+   */
+  async getNextInvoiceNumber(
+    businessRef?: number,
+    prefix: string = "INV",
+    startSeq: number = 945
+  ): Promise<string> {
+    // 1. Calculate Indian financial year (e.g. 26-27)
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const fy = month >= 3
+      ? `${String(year).slice(-2)}-${String(year + 1).slice(-2)}`
+      : `${String(year - 1).slice(-2)}-${String(year).slice(-2)}`;
+
+    // 2. Seed floor at startSeq - 1 (e.g. 944, so the next becomes 945)
+    let maxSeq = startSeq - 1;
+
+    if (businessRef) {
+      try {
+        const { data } = await supabase
+          .from("spa_invoices")
+          .select("invoice_number")
+          .eq("business_ref", businessRef);
+
+        if (data && data.length > 0) {
+          for (const row of data) {
+            const numStr = String(row.invoice_number || "");
+            const match = numStr.match(/(\d+)$/);
+            if (match) {
+              const parsed = parseInt(match[1], 10);
+              if (!isNaN(parsed) && parsed > maxSeq) {
+                maxSeq = parsed;
+              }
+            }
+          }
+        }
+      } catch {
+        // Fallback
+      }
+    }
+
+    const nextSeq = maxSeq + 1;
+    return `${prefix}/${fy}/${String(nextSeq).padStart(4, "0")}`;
+  },
+
+  /**
+   * Creates or updates a bill / invoice.
+   */
+  async createInvoice(dto: CreateInvoiceDTO): Promise<Invoice> {
+    const profile = await authService.getProfile();
+    const businessId = profile?.businessId;
+    const bRef = businessId ? Number(businessId) : undefined;
+
+    const subtotal = dto.items.reduce((s, item) => s + item.rate * item.qty, 0);
+    const discount = dto.discount || 0;
+    const taxable = Math.max(0, subtotal - discount);
+    const gstRate = dto.gstRate || 0;
+    const gstAmount = Math.round((taxable * (gstRate / 100)) * 100) / 100;
+    const cgst = gstRate > 0 ? Math.round((gstAmount / 2) * 100) / 100 : 0;
+    const sgst = gstRate > 0 ? Math.round((gstAmount / 2) * 100) / 100 : 0;
+    const total = Math.round(taxable + gstAmount);
+    const roundOff = Math.round((total - (taxable + gstAmount)) * 100) / 100;
+
+    const now = new Date();
+    const prefix = dto.invoicePrefix || "INV";
+    const startSeq = dto.startingInvoiceNumber || 945;
+    const invNumber = await this.getNextInvoiceNumber(bRef, prefix, startSeq);
+
+    const invoiceId = dto.existingId || `inv-${Date.now()}`;
+
+    const newInvoice: Invoice = {
+      id: invoiceId,
+      businessRef: bRef,
+      bookingId: dto.bookingId,
+      invoiceNumber: invNumber,
+      customerName: dto.customerName.trim(),
+      customerPhone: dto.customerPhone?.trim(),
+      therapist: dto.therapist?.trim(),
+      serviceDate: now.toISOString().split("T")[0],
+      items: dto.items,
+      subtotal,
+      discount,
+      taxableAmount: taxable,
+      gstRate,
+      cgst,
+      sgst,
+      roundOff,
+      total,
+      paymentStatus: dto.paymentStatus,
+      paymentMethod: dto.paymentMethod,
+      paidAt: dto.paymentStatus === "paid" ? now.toISOString() : undefined,
+      notes: dto.notes,
+      createdAt: now.toISOString(),
+    };
+
+    // 1. Try writing or updating spa_invoices table in Supabase
+    try {
+      const payload: Record<string, any> = {
+        business_ref: businessId,
+        booking_id: dto.bookingId || null,
+        invoice_number: invNumber,
+        customer_name: dto.customerName.trim(),
+        customer_phone: dto.customerPhone?.trim() || null,
+        therapist: dto.therapist?.trim() || null,
+        service_date: now.toISOString().split("T")[0],
+        items: dto.items,
+        subtotal,
+        discount,
+        taxable_amount: taxable,
+        gst_rate: gstRate,
+        cgst,
+        sgst,
+        round_off: roundOff,
+        total,
+        payment_status: dto.paymentStatus,
+        payment_method: dto.paymentMethod || null,
+        paid_at: dto.paymentStatus === "paid" ? now.toISOString() : null,
+        notes: dto.notes || null,
+      };
+
+      if (dto.existingId) {
+        await supabase
+          .from("spa_invoices")
+          .update(payload)
+          .eq("id", dto.existingId);
+      } else {
+        const { data } = await supabase
+          .from("spa_invoices")
+          .insert([payload])
+          .select("id")
+          .maybeSingle();
+        if (data?.id) {
+          newInvoice.id = String(data.id);
+        }
+      }
+    } catch {
+      // Table may not exist yet, fallback gracefully
+    }
+
+    // 2. If attached to a booking, update booking payment status
+    if (dto.bookingId) {
+      try {
+        await supabase
+          .from("Booking")
+          .update({
+            payment_status: dto.paymentStatus === "paid" ? "Paid" : "Unpaid",
+            total_amount: total,
+          })
+          .eq("id", dto.bookingId);
+      } catch {
+        // Non-fatal
+      }
+    }
+
+    return newInvoice;
+  },
+
+  /**
+   * Marks an invoice as paid (settled) with method and optional UTR reference
+   */
+  async markPaid(
+    invoiceId: string,
+    details: { method: PaymentMethod; reference?: string; bookingId?: number }
+  ): Promise<boolean> {
+    const now = new Date().toISOString();
+    try {
+      await supabase
+        .from("spa_invoices")
+        .update({
+          payment_status: "paid",
+          payment_method: details.method,
+          payment_ref: details.reference || null,
+          paid_at: now,
+        })
+        .eq("id", invoiceId);
+    } catch {
+      // Non-fatal
+    }
+
+    if (details.bookingId) {
+      try {
+        await supabase
+          .from("Booking")
+          .update({
+            payment_status: "Paid",
+          })
+          .eq("id", details.bookingId);
+      } catch {
+        // Non-fatal
+      }
+    }
+
+    return true;
+  },
+};

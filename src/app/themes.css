@@ -1,0 +1,153 @@
+/* Theme definitions for Spa Management */
+
+/* Earth Theme - Warm cream background, warm earth primary */
+html[data-theme="earth"] {
+  --background: #f8f6f2;
+  --foreground: #2d2621;
+  --card: #ffffff;
+  --card-foreground: #2d2621;
+  --popover: #ffffff;
+  --popover-foreground: #2d2621;
+  --primary: #66564a;
+  --primary-foreground: #ffffff;
+  --secondary: #ede7df;
+  --secondary-foreground: #4a3f36;
+  --muted: #ede7df;
+  --muted-foreground: #7c7267;
+  --accent: #e5ded4;
+  --accent-foreground: #2d2621;
+  --destructive: #b94a48;
+  --border: #e3dcce;
+  --input: #e3dcce;
+  --ring: #66564a;
+  --sidebar: #f2eee8;
+  --sidebar-foreground: #2d2621;
+  --sidebar-primary: #66564a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e5ded4;
+  --sidebar-accent-foreground: #2d2621;
+  --sidebar-border: #e3dcce;
+  --sidebar-ring: #66564a;
+}
+
+/* Sage Theme - Light green background, calming sage accents */
+html[data-theme="sage"] {
+  --background: #f1f5f2;
+  --foreground: #1c271e;
+  --card: #ffffff;
+  --card-foreground: #1c271e;
+  --popover: #ffffff;
+  --popover-foreground: #1c271e;
+  --primary: #4a6b53;
+  --primary-foreground: #ffffff;
+  --secondary: #e2ede5;
+  --secondary-foreground: #2f4735;
+  --muted: #e5ede7;
+  --muted-foreground: #637768;
+  --accent: #d8e5dc;
+  --accent-foreground: #1c271e;
+  --destructive: #b94a48;
+  --border: #d4e0d7;
+  --input: #d4e0d7;
+  --ring: #4a6b53;
+  --sidebar: #e9f0eb;
+  --sidebar-foreground: #1c271e;
+  --sidebar-primary: #4a6b53;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #d8e5dc;
+  --sidebar-accent-foreground: #1c271e;
+  --sidebar-border: #d4e0d7;
+  --sidebar-ring: #4a6b53;
+}
+
+/* Rose Theme - Blush pink background, elegant rose accents */
+html[data-theme="rose"] {
+  --background: #faf2f4;
+  --foreground: #2d1c22;
+  --card: #ffffff;
+  --card-foreground: #2d1c22;
+  --popover: #ffffff;
+  --popover-foreground: #2d1c22;
+  --primary: #944d60;
+  --primary-foreground: #ffffff;
+  --secondary: #f4e3e7;
+  --secondary-foreground: #68303e;
+  --muted: #f4e3e7;
+  --muted-foreground: #85616b;
+  --accent: #edd2d9;
+  --accent-foreground: #2d1c22;
+  --destructive: #b94a48;
+  --border: #ead0d7;
+  --input: #ead0d7;
+  --ring: #944d60;
+  --sidebar: #f5e8ec;
+  --sidebar-foreground: #2d1c22;
+  --sidebar-primary: #944d60;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #edd2d9;
+  --sidebar-accent-foreground: #2d1c22;
+  --sidebar-border: #ead0d7;
+  --sidebar-ring: #944d60;
+}
+
+/* Midnight Theme - Dark brown background, gold accents */
+html[data-theme="midnight"] {
+  --background: #1a1614;
+  --foreground: #f4eee7;
+  --card: #25201c;
+  --card-foreground: #f4eee7;
+  --popover: #25201c;
+
+  --popover-foreground: #f4eee7;
+  --primary: #d4af37;
+  --primary-foreground: #1a1614;
+  --secondary: #2f2924;
+  --secondary-foreground: #e8dccb;
+  --muted: #2f2924;
+  --muted-foreground: #9e9386;
+  --accent: #3d352e;
+  --accent-foreground: #f4eee7;
+  --destructive: #d9534f;
+  --border: #3b332b;
+  --input: #3b332b;
+  --ring: #d4af37;
+  --sidebar: #211c19;
+  --sidebar-foreground: #f4eee7;
+  --sidebar-primary: #d4af37;
+  --sidebar-primary-foreground: #1a1614;
+  --sidebar-accent: #3d352e;
+  --sidebar-accent-foreground: #f4eee7;
+  --sidebar-border: #3b332b;
+  --sidebar-ring: #d4af37;
+}
+
+/* Theme 6: Black and White */
+html[data-theme="sand"] {
+  --background: #ffffff;
+  --foreground: #09090b;
+  --card: #ffffff;
+  --card-foreground: #09090b;
+  --popover: #ffffff;
+  --popover-foreground: #09090b;
+  --primary: #09090b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #09090b;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #f4f4f5;
+  --accent-foreground: #09090b;
+  --destructive: #b94a48;
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --ring: #09090b;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #09090b;
+  --sidebar-primary: #09090b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f4f4f5;
+  --sidebar-accent-foreground: #09090b;
+  --sidebar-border: #e4e4e7;
+  --sidebar-ring: #09090b;
+}
+
