@@ -6,8 +6,10 @@ import { StaffCard } from './components/staff-card';
 import { AddStaffDialog } from './components/add-staff-dialog';
 import { EditStaffDialog } from './components/edit-staff-dialog';
 import { staffService } from "./actions/staff-actions";
+import { useErrorAlert } from "@/components/shared/error-alert-provider";
 
 export default function StaffPage() {
+  const { showError, confirm } = useErrorAlert();
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
@@ -50,9 +52,10 @@ export default function StaffPage() {
     if (!staffId) return;
 
     // 2. User confirmation dialog
-    const confirmed = window.confirm(
-      `Are you sure you want to delete "${staffName}"? This action cannot be undone.`
-    );
+    const confirmed = await confirm({
+      title: "Delete staff member",
+      description: `Are you sure you want to delete "${staffName}"? This action cannot be undone.`,
+    });
     if (!confirmed) return;
 
     // 3. Delete from Supabase PostgreSQL backend via staffService
@@ -61,7 +64,7 @@ export default function StaffPage() {
       // 4. Update UI state only after database confirms deletion
       setStaffList((prev) => prev.filter((s) => s.id !== staffId));
     } catch (err: any) {
-      alert("Failed to delete staff member: " + err.message);
+      showError("Failed to delete staff member: " + err.message);
     }
   };
 

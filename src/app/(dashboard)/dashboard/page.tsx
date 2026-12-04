@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { IndianRupee, Wallet, Calendar, Users, Clock } from "lucide-react";
+import { IndianRupee, Wallet, Calendar, Users } from "lucide-react";
 import { StatCard } from "@/components/shared/stat-card";
 import { UpcomingAppointments } from "./components/upcoming-appointments";
 import { TopServices } from "./components/top-services";
@@ -36,7 +36,6 @@ export default function DashboardPage() {
     totalRevenue: 0,
     todaysBookings: 0,
     totalCustomers: 0,
-    avgWaitTime: "0m",
   };
 
   const upcomingAppointments: Booking[] = data?.upcomingAppointments ?? [];
@@ -54,8 +53,8 @@ export default function DashboardPage() {
         </p>
       </div>
 
-      {/* 2. Responsive 5-Column Stat Card Row: Full-width space-between */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5 w-full">
+      {/* 2. Responsive 4-Column Stat Card Row: Full-width space-between */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 w-full">
         <StatCard
           label="Collected Today"
           value={isLoading ? "..." : formatCurrencyINR(stats.collectedToday)}
@@ -76,11 +75,6 @@ export default function DashboardPage() {
           label="Total Customers"
           value={isLoading ? "..." : stats.totalCustomers}
           icon={Users}
-        />
-        <StatCard
-          label="Avg. Wait Time"
-          value={isLoading ? "..." : stats.avgWaitTime}
-          icon={Clock}
         />
       </div>
 

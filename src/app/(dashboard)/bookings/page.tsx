@@ -18,6 +18,7 @@ import {
 import { Booking, BookingStatus } from "@/models/types";
 import { bookingsService } from "./actions/bookings-actions";
 import { StatCard } from "@/components/shared/stat-card";
+import { useErrorAlert } from "@/components/shared/error-alert-provider";
 import { EditBookingDialog } from "./components/edit-booking-dialog";
 import {
   DropdownMenu,
@@ -53,6 +54,7 @@ function formatDateDMY(dateStr?: string): string {
 }
 
 export default function BookingsPage() {
+  const { showError, confirm } = useErrorAlert();
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -86,19 +88,22 @@ export default function BookingsPage() {
         prev.map((b) => (b.id === id ? { ...b, status: newStatus } : b))
       );
     } catch (err: any) {
-      alert("Failed to update status: " + err.message);
+      showError("Failed to update status: " + err.message);
     }
   };
 
   const handleDeleteBooking = async (id: string) => {
-    const confirmed = window.confirm("Are you sure you want to delete this booking?");
+    const confirmed = await confirm({
+      title: "Delete booking",
+      description: "Are you sure you want to delete this booking?",
+    });
     if (!confirmed) return;
 
     try {
       await bookingsService.delete(id);
       setBookings((prev) => prev.filter((b) => b.id !== id));
     } catch (err: any) {
-      alert("Failed to delete booking: " + err.message);
+      showError("Failed to delete booking: " + err.message);
     }
   };
 

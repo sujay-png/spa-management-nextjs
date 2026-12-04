@@ -51,7 +51,6 @@ export interface DashboardOverviewData {
     totalRevenue: number;
     todaysBookings: number;
     totalCustomers: number;
-    avgWaitTime: string;
   };
   upcomingAppointments: Booking[];
   topServices: TopService[];
@@ -77,7 +76,6 @@ export const dashboardService = {
           totalRevenue: 0,
           todaysBookings: 0,
           totalCustomers: 0,
-          avgWaitTime: "5m",
         },
         upcomingAppointments: [],
         topServices: [],
@@ -282,11 +280,7 @@ export const dashboardService = {
       return bDate === todayISO;
     }).length;
 
-    // 6. Avg Wait Time
-    const pendingCount = bookings.filter((b) => b.status === "Pending").length;
-    const avgWaitTime = pendingCount > 0 ? `${Math.min(pendingCount * 10, 45)}m` : "5m";
-
-    // 7. Top Services calculation
+    // 6. Top Services calculation
     const topServices: TopService[] = servicesList.map((s) => {
       const sName = s.service_name || s.name || "Treatment";
       const basePrice = Number(s.price ?? s.options?.[0]?.price ?? 0);
@@ -468,7 +462,6 @@ export const dashboardService = {
         totalRevenue: paymentStats.todayCollection || totalRevenueFallback,
         todaysBookings: todaysBookingsCount,
         totalCustomers,
-        avgWaitTime,
       },
       upcomingAppointments,
       topServices: topServices.slice(0, 4),

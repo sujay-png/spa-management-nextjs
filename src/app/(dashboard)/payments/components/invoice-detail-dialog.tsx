@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Invoice, BillingSettings } from "@/models/types";
 import { printA4Invoice, printA4GstInvoice } from "@/lib/invoice-printer";
+import { useErrorAlert } from "@/components/shared/error-alert-provider";
 
 interface InvoiceDetailDialogProps {
   open: boolean;
@@ -37,6 +38,7 @@ export function InvoiceDetailDialog({
   settings,
   onInvoiceVoided,
 }: InvoiceDetailDialogProps) {
+  const { confirm } = useErrorAlert();
   const [isVoiding, setIsVoiding] = useState(false);
   const [showPrintChoice, setShowPrintChoice] = useState(false);
 
@@ -198,10 +200,12 @@ export function InvoiceDetailDialog({
     }
   };
 
-  const handleVoidInvoice = () => {
-    const confirmed = window.confirm(
-      `Are you sure you want to void invoice ${invoice.invoiceNumber}? This will exclude it from settled revenue.`
-    );
+  const handleVoidInvoice = async () => {
+    const confirmed = await confirm({
+      title: "Void invoice",
+      description: `Are you sure you want to void invoice ${invoice.invoiceNumber}? This will exclude it from settled revenue.`,
+      confirmLabel: "Void",
+    });
     if (!confirmed) return;
 
     setIsVoiding(true);

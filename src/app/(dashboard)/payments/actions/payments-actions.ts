@@ -210,7 +210,7 @@ export const paymentsService = {
             id: `bk-inv-${b.id}`,
             businessRef: Number(businessId),
             bookingId: Number(b.id),
-            invoiceNumber: `INV-${new Date(b.created_at || Date.now()).getFullYear()}-${String(index + 1).padStart(3, "0")}`,
+            invoiceNumber: String(945 + index),
             customerName: b.customer_ref || b.customer_name || "Customer",
             customerPhone: b.cust_phno || b.phone || "-",
             therapist: b.therapist || "-",
@@ -352,7 +352,7 @@ export const paymentsService = {
     }
 
     const nextSeq = maxSeq + 1;
-    return `${prefix}/${fy}/${String(nextSeq).padStart(4, "0")}`;
+    return String(nextSeq);
   },
 
   /**

@@ -153,3 +153,11 @@
   2. CA-Ready Daily Audit Format: Chartered accountants need a tabular daily register (Invoice #, Date, SAC, Taxable Value, CGST, SGST, Total GST, Payment Mode, Total) rather than individual customer invoices.
 - **The mistake**: Conflating the CA export report with individual Tally bills instead of providing a daily tabular tax register.
 - **Open question**: Should we also add a CSV/Excel export button alongside the CA PDF report for direct GSTR-1 spreadsheet import?
+
+## 2026-12-04 - Global In-App Error Alert Provider
+- **What changed**: Created `src/components/shared/error-alert-provider.tsx`, wrapped `src/app/(dashboard)/layout.tsx` in `<ErrorAlertProvider>`, and replaced all 6 `alert(...)` calls in `customers/page.tsx`, `add-customer-dialog.tsx`, `bookings/page.tsx`, `services/page.tsx`, and `staff/page.tsx` with `showError(...)`.
+- **Concepts learned**:
+  1. React Context + Custom Hook: `createContext` and `useErrorAlert()` let any nested page or dialog trigger a shared top-level alert banner without prop drilling.
+  2. Effect Cleanup: Returning `() => clearTimeout(timer)` from `useEffect` cancels stale auto-dismiss timers if a new error arrives early.
+- **The mistake**: Using browser `window.alert()` for Supabase errors, which blocks the main thread and looks out of place in the app UI.
+- **Open question**: Should we also replace `window.confirm()` on delete actions with a styled confirmation dialog?

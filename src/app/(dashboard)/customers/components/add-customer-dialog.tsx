@@ -25,6 +25,7 @@ import { Label } from "@/components/ui/label";
 import { Customer, CustomerFormValues, CustomerFormErrors } from '@/models/types';
 import { validateCustomerForm } from '@/lib/validators';
 import { customersService } from "../actions/customers-actions";
+import { useErrorAlert } from "@/components/shared/error-alert-provider";
 
 const initialFormValues: CustomerFormValues = {
   fullName: "",
@@ -40,6 +41,7 @@ interface AddCustomerDialogProps {
 }
 
 export function AddCustomerDialog({ onSubmit }: AddCustomerDialogProps) {
+  const { showError } = useErrorAlert();
   const [open, setOpen] = useState(false);
   const [formValues, setFormValues] = useState<CustomerFormValues>(initialFormValues);
   const [errors, setErrors] = useState<CustomerFormErrors>({});
@@ -87,7 +89,7 @@ export function AddCustomerDialog({ onSubmit }: AddCustomerDialogProps) {
 
       handleOpenChange(false);
     } catch (err: any) {
-      alert("Error adding customer: " + err.message);
+      showError("Error adding customer: " + err.message);
     } finally {
       setIsSubmitting(false);
     }

@@ -6,6 +6,7 @@ import { AddServiceDialog } from "./components/add-service-dialog";
 import { EditServiceDialog } from "./components/edit-service-dialog";
 import { BookSelectedDialog } from "./components/book-selected-dialog";
 import { servicesService } from "./actions/services-actions";
+import { useErrorAlert } from "@/components/shared/error-alert-provider";
 import { Pencil, Trash2, Plus, Maximize2, Minimize2 } from "lucide-react";
 
 // Category Introductions from Ira Spa Menu
@@ -33,6 +34,7 @@ function formatINR(n: number): string {
 }
 
 export default function ServicesPage() {
+  const { showError, confirm } = useErrorAlert();
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [selectedServices, setSelectedServices] = useState<SelectedService[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -184,9 +186,10 @@ export default function ServicesPage() {
   // Delete service
   const handleDeleteService = async (serviceId: string, serviceName: string) => {
     if (!serviceId) return;
-    const confirmed = window.confirm(
-      `Are you sure you want to delete "${serviceName}"? This action cannot be undone.`
-    );
+    const confirmed = await confirm({
+      title: "Delete service",
+      description: `Are you sure you want to delete "${serviceName}"? This action cannot be undone.`,
+    });
     if (!confirmed) return;
 
     try {
@@ -196,7 +199,7 @@ export default function ServicesPage() {
         prev.filter((s) => s.serviceId !== serviceId)
       );
     } catch (err: unknown) {
-      alert("Failed to delete service: " + (err instanceof Error ? err.message : String(err)));
+      showError("Failed to delete service: " + (err instanceof Error ? err.message : String(err)));
     }
   };
 

@@ -31,10 +31,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { customersService } from "./actions/customers-actions";
+import { useErrorAlert } from "@/components/shared/error-alert-provider";
 
 type StatusFilter = "All" | "Active" | "Inactive";
 
 export default function CustomersPage() {
+  const { showError, confirm } = useErrorAlert();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -116,9 +118,10 @@ export default function CustomersPage() {
   const handleDeleteCustomer = async (id: string, name: string) => {
     if (!id) return;
 
-    const confirmed = window.confirm(
-      `Are you sure you want to delete customer "${name}"? This action cannot be undone.`
-    );
+    const confirmed = await confirm({
+      title: "Delete customer",
+      description: `Are you sure you want to delete customer "${name}"? This action cannot be undone.`,
+    });
     if (!confirmed) return;
 
     // 1. Delete via customersService
@@ -127,7 +130,7 @@ export default function CustomersPage() {
       // 2. Remove from frontend UI state
       setCustomers((prev) => prev.filter((c) => c.id !== id));
     } catch (err: any) {
-      alert("Failed to delete customer: " + err.message);
+      showError("Failed to delete customer: " + err.message);
     }
   };
 
