@@ -14,7 +14,7 @@ import {
   BillingSettings,
 } from "@/models/types";
 import { paymentsService } from "../actions/payments-actions";
-import { printA4Invoice } from "@/lib/invoice-printer";
+import { printA4Invoice, printA4GstInvoice } from "@/lib/invoice-printer";
 import {
   Plus,
   Maximize2,
@@ -45,6 +45,7 @@ interface NewBillDialogProps {
   initialTherapist?: string;
   initialBookingId?: number;
   initialItems?: InvoiceItem[];
+  initialInvoice?: Invoice;
   settings?: BillingSettings;
 }
 
@@ -67,6 +68,7 @@ export function NewBillDialog({
   initialTherapist = "",
   initialBookingId,
   initialItems = EMPTY_ITEMS,
+  initialInvoice,
   settings,
 }: NewBillDialogProps) {
   // 3-step checkout matching Flutter's checkout_dialog.dart:
@@ -99,6 +101,7 @@ export function NewBillDialog({
   const [posRef, setPosRef] = useState<string>("");
   const [copiedLink, setCopiedLink] = useState(false);
   const [showCustomerQr, setShowCustomerQr] = useState(false);
+  const [showPrintChoice, setShowPrintChoice] = useState(false);
 
   // Step 1 (Draft unpaid invoice created when "Generate QR" is clicked) & Step 2 (Settled)
   const [invoice, setInvoice] = useState<Invoice | null>(null);
@@ -124,22 +127,37 @@ export function NewBillDialog({
   useEffect(() => {
     if (open) {
       setStep(0);
-      setCustomerName(initialCustomerName);
-      setCustomerPhone(initialCustomerPhone);
-      setTherapist(initialTherapist);
-      setItems(
-        initialItems && initialItems.length > 0
-          ? initialItems
-          : [{ description: "", qty: 1, rate: 0, amount: 0 }]
-      );
-      setDiscount(0);
-      setMethod("UPI");
+      if (initialInvoice) {
+        setCustomerName(initialInvoice.customerName || "");
+        setCustomerPhone(initialInvoice.customerPhone || "");
+        setTherapist(initialInvoice.therapist || "");
+        setItems(
+          initialInvoice.items && initialInvoice.items.length > 0
+            ? initialInvoice.items
+            : [{ description: "", qty: 1, rate: 0, amount: 0 }]
+        );
+        setDiscount(initialInvoice.discount || 0);
+        setGstOn((initialInvoice.gstRate || 0) > 0);
+        setMethod(initialInvoice.paymentMethod || "UPI");
+        setInvoice(initialInvoice);
+      } else {
+        setCustomerName(initialCustomerName);
+        setCustomerPhone(initialCustomerPhone);
+        setTherapist(initialTherapist);
+        setItems(
+          initialItems && initialItems.length > 0
+            ? initialItems
+            : [{ description: "", qty: 1, rate: 0, amount: 0 }]
+        );
+        setDiscount(0);
+        setMethod("UPI");
+        setInvoice(null);
+      }
       setPosRef("");
-      setInvoice(null);
       setError(null);
       setShowCustomerQr(false);
     }
-  }, [open]);
+  }, [open, initialInvoice]);
 
   const businessName = currentSettings?.businessName || "Ira Luxury Spa";
   const upiId = currentSettings?.upiId || "7022865999@upi";
@@ -316,7 +334,7 @@ export function NewBillDialog({
         await paymentsService.markPaid(invoice.id, {
           method,
           reference: posRef.trim() || undefined,
-          bookingId: initialBookingId,
+          bookingId: initialBookingId || invoice.bookingId,
         });
 
         const settled: Invoice = {
@@ -390,11 +408,17 @@ export function NewBillDialog({
     window.open(url, "_blank");
   };
 
-  // Print A4 or Thermal 80mm receipt ported from invoice_pdf.dart
-  const handlePrint = (paper: "a4" | "thermal80") => {
+  // Print A4 (With or Without GST) or Thermal 80mm receipt
+  const handlePrint = (paper: "a4" | "a4-gst" | "thermal80") => {
     if (!invoice) return;
     if (paper === "a4") {
       printA4Invoice(invoice, currentSettings);
+      setShowPrintChoice(false);
+      return;
+    }
+    if (paper === "a4-gst") {
+      printA4GstInvoice(invoice, currentSettings);
+      setShowPrintChoice(false);
       return;
     }
     const isThermal = paper === "thermal80";
@@ -457,7 +481,6 @@ export function NewBillDialog({
             <div><strong>Date:</strong> ${dateFormatted}</div>
             <div><strong>Customer:</strong> ${invoice.customerName || "Walk-in Guest"}</div>
             ${invoice.customerPhone ? `<div><strong>Phone:</strong> ${invoice.customerPhone}</div>` : ""}
-            ${invoice.therapist ? `<div><strong>Therapist:</strong> ${invoice.therapist}</div>` : ""}
             <div><strong>Status:</strong> ${invoice.paymentStatus.toUpperCase()} (${invoice.paymentMethod || "UPI"})</div>
           </div>
 
@@ -563,7 +586,7 @@ export function NewBillDialog({
               )}
 
               {/* Customer Info Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-semibold text-foreground">Customer Name</label>
                   <input
@@ -579,15 +602,6 @@ export function NewBillDialog({
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     placeholder="+91..."
-                    className="w-full h-10 px-3 mt-1 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground">Therapist</label>
-                  <input
-                    value={therapist}
-                    onChange={(e) => setTherapist(e.target.value)}
-                    placeholder="e.g. Priya"
                     className="w-full h-10 px-3 mt-1 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-foreground"
                   />
                 </div>
@@ -1038,23 +1052,25 @@ export function NewBillDialog({
               </div>
 
               {/* Action Suite matching Flutter invoice_actions.dart */}
-              <div className="grid grid-cols-3 gap-2.5 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handlePrint("a4")}
-                  className="h-10 rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs font-semibold"
-                >
-                  <Printer className="w-4 h-4 mr-1.5" /> Print A4
-                </Button>
-                <Button
+              <div className={`grid ${invoice.paymentStatus === "paid" ? "grid-cols-2" : "grid-cols-1"} gap-2.5 pt-2`}>
+                {invoice.paymentStatus === "paid" && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowPrintChoice((prev) => !prev)}
+                    className="h-10 rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs font-semibold"
+                  >
+                    <Printer className="w-4 h-4 mr-1.5" /> Print Bill
+                  </Button>
+                )}
+                {/* <Button
                   type="button"
                   variant="outline"
                   onClick={() => handlePrint("thermal80")}
                   className="h-10 rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs font-semibold"
                 >
                   <ReceiptIcon className="w-4 h-4 mr-1.5" /> Receipt 80mm
-                </Button>
+                </Button> */}
                 <Button
                   type="button"
                   variant="outline"
@@ -1064,6 +1080,31 @@ export function NewBillDialog({
                   <Send className="w-4 h-4 mr-1.5 text-emerald-600" /> WhatsApp
                 </Button>
               </div>
+
+              {showPrintChoice && invoice.paymentStatus === "paid" && (
+                <div className="p-3.5 rounded-xl border border-border bg-secondary/40 space-y-2.5 text-left">
+                  <p className="text-xs font-semibold text-foreground text-center">
+                    Choose Bill Format
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      onClick={() => handlePrint("a4-gst")}
+                      className="h-9 rounded-lg bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold"
+                    >
+                      With GST Bill
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => handlePrint("a4")}
+                      className="h-9 rounded-lg border-border bg-card text-foreground hover:bg-secondary text-xs font-semibold"
+                    >
+                      Without GST Bill
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-between items-center pt-4 border-t border-border">
                 <Button

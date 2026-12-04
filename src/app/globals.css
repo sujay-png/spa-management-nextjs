@@ -1,7 +1,4 @@
 @import "tailwindcss";
-@source "../../.flowbite-react/class-list.json";
-@import "flowbite-react/plugin/tailwindcss";
-@source "../.flowbite-react/class-list.json";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 

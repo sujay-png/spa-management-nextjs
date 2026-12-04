@@ -20,7 +20,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Invoice, BillingSettings } from "@/models/types";
-import { printA4Invoice } from "@/lib/invoice-printer";
+import { printA4Invoice, printA4GstInvoice } from "@/lib/invoice-printer";
 
 interface InvoiceDetailDialogProps {
   open: boolean;
@@ -38,6 +38,7 @@ export function InvoiceDetailDialog({
   onInvoiceVoided,
 }: InvoiceDetailDialogProps) {
   const [isVoiding, setIsVoiding] = useState(false);
+  const [showPrintChoice, setShowPrintChoice] = useState(false);
 
   if (!invoice) return null;
 
@@ -83,10 +84,16 @@ export function InvoiceDetailDialog({
     window.open(url, "_blank");
   };
 
-  // Thermal 80mm POS receipt printing ported from invoice_pdf.dart
-  const handlePrintReceipt = (paperType: "a4" | "thermal80") => {
+  // Print A4 (With or Without GST) or Thermal 80mm receipt
+  const handlePrintReceipt = (paperType: "a4" | "a4-gst" | "thermal80") => {
     if (paperType === "a4") {
       printA4Invoice(invoice, settings);
+      setShowPrintChoice(false);
+      return;
+    }
+    if (paperType === "a4-gst") {
+      printA4GstInvoice(invoice, settings);
+      setShowPrintChoice(false);
       return;
     }
 
@@ -317,24 +324,26 @@ export function InvoiceDetailDialog({
           </div>
 
           {/* Actions Suite */}
-          <div className="pt-2">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handlePrintReceipt("a4")}
-                className="rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs h-9"
-              >
-                <Printer className="w-3.5 h-3.5 mr-1.5" /> Print A4
-              </Button>
-              <Button
+          <div className="pt-2 space-y-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {invoice.paymentStatus === "paid" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowPrintChoice((prev) => !prev)}
+                  className="rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs h-9"
+                >
+                  <Printer className="w-3.5 h-3.5 mr-1.5" /> Print Bill
+                </Button>
+              )}
+              {/* <Button
                 variant="outline"
                 size="sm"
                 onClick={() => handlePrintReceipt("thermal80")}
                 className="rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs h-9"
               >
                 <Receipt className="w-3.5 h-3.5 mr-1.5" /> Thermal 80mm
-              </Button>
+              </Button> */}
               <Button
                 variant="outline"
                 size="sm"
@@ -355,6 +364,33 @@ export function InvoiceDetailDialog({
                 </Button>
               )}
             </div>
+
+            {showPrintChoice && invoice.paymentStatus === "paid" && (
+              <div className="p-3 rounded-xl border border-border bg-secondary/40 space-y-2">
+                <p className="text-xs font-semibold text-foreground text-center">
+                  Choose Bill Format
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => handlePrintReceipt("a4-gst")}
+                    className="h-9 rounded-lg bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold"
+                  >
+                    With GST Bill
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handlePrintReceipt("a4")}
+                    className="h-9 rounded-lg border-border bg-card text-foreground hover:bg-secondary text-xs font-semibold"
+                  >
+                    Without GST Bill
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </DialogContent>

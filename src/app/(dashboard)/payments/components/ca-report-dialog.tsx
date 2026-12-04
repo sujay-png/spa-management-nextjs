@@ -29,6 +29,7 @@ interface CaReportDialogProps {
 }
 
 type CaPeriod =
+  | "today"
   | "thisMonth"
   | "lastMonth"
   | "currentQuarter"
@@ -38,13 +39,37 @@ type CaPeriod =
 
 type CaTaxFilter = "all" | "gstOnly" | "nonGstOnly";
 
+const IRA_LOGO_URL =
+  "https://www.iraspa.in/_astro/logo.Dx6K46Uf_ZsIHmH.webp?dpl=dpl_Ejtpc48tcR5AYJYsEYRh21CA3uMr";
+
+async function loadLogoPngDataUrl(url: string): Promise<string | null> {
+  try {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("Logo load failed"));
+      img.src = url;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth || 200;
+    canvas.height = img.naturalHeight || 200;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0);
+    return canvas.toDataURL("image/png");
+  } catch {
+    return null;
+  }
+}
+
 export function CaReportDialog({
   open,
   onOpenChange,
   invoices,
   settings,
 }: CaReportDialogProps) {
-  const [period, setPeriod] = useState<CaPeriod>("thisMonth");
+  const [period, setPeriod] = useState<CaPeriod>("today");
   const [taxFilter, setTaxFilter] = useState<CaTaxFilter>("all");
   const [includeVoid, setIncludeVoid] = useState(false);
   const [customStart, setCustomStart] = useState("");
@@ -56,8 +81,11 @@ export function CaReportDialog({
     setMounted(true);
   }, []);
 
-  const businessName = settings?.businessName || "Ira Luxury Spa";
-  const gstin = settings?.gstin || "N/A";
+  const businessName =
+    settings?.businessName && settings.businessName !== "Spa Management"
+      ? settings.businessName.toUpperCase()
+      : "IRA SPA PRIVATE LIMITED";
+  const gstin = settings?.gstin || "29ACFFA5353F1ZF";
 
   // Calculate Date Range according to period
   const dateRange = useMemo(() => {
@@ -70,6 +98,15 @@ export function CaReportDialog({
     }
     const now = new Date();
     switch (period) {
+      case "today": {
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+        return {
+          start,
+          end,
+          label: `Daily (${now.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })})`,
+        };
+      }
       case "thisMonth":
         return {
           start: new Date(now.getFullYear(), now.getMonth(), 1),
@@ -223,10 +260,11 @@ export function CaReportDialog({
     });
   }, [periodInvoices, taxFilter]);
 
-  // Direct PDF Download without opening browser print dialog
-  const handleDownloadPdf = () => {
+  // Direct PDF Download: Daily/Periodic CA Audit Summary Report (for Chartered Accountant)
+  const handleDownloadPdf = async () => {
     setIsExportingPdf(true);
     try {
+      const logoPng = await loadLogoPngDataUrl(IRA_LOGO_URL);
       const doc = new jsPDF({
         orientation: "landscape",
         unit: "mm",
@@ -240,49 +278,72 @@ export function CaReportDialog({
         hour: "2-digit",
         minute: "2-digit",
       });
+      const sacCode = settings?.sacCode || "999722";
 
-      // Header title & details
-      doc.setFontSize(18);
+      // Brand Logo Box (top-left)
+      doc.setDrawColor(200, 200, 200);
+      doc.setLineWidth(0.35);
+      if (logoPng) {
+        doc.roundedRect(14, 10, 14, 14, 2, 2, "S");
+        doc.addImage(logoPng, "PNG", 14.7, 10.7, 12.6, 12.6);
+      } else {
+        doc.setDrawColor(20, 20, 20);
+        doc.roundedRect(14, 10, 14, 14, 2, 2, "S");
+        doc.ellipse(21, 15.5, 1.3, 3.2, "S");
+        doc.ellipse(18.5, 17.2, 1.1, 2.5, "S");
+        doc.ellipse(23.5, 17.2, 1.1, 2.5, "S");
+        doc.line(17.5, 20.8, 24.5, 20.8);
+      }
+
+      // Header title & CA metadata
+      doc.setTextColor(0);
+      doc.setFontSize(16);
       doc.setFont("helvetica", "bold");
-      doc.text(businessName.toUpperCase(), 14, 15);
+      doc.text(businessName.toUpperCase(), 32, 15.5);
 
       doc.setFontSize(9);
       doc.setFont("helvetica", "normal");
-      doc.setTextColor(100);
+      doc.setTextColor(90);
       doc.text(
-        `Billing & Tax Audit Report  |  Period: ${dateRange.label}  |  GSTIN: ${gstin}`,
-        14,
-        21
+        `Chartered Accountant (CA) Tax & Billing Report  |  Period: ${dateRange.label}  |  GSTIN: ${gstin}`,
+        32,
+        20.5
       );
-      doc.text(`Generated: ${generatedAt}  |  SAC: 999722 (Spa & Health Services)`, 14, 26);
+      doc.text(`Generated: ${generatedAt}  |  SAC: ${sacCode} (Spa & Wellness Services)`, 32, 25);
 
-      // Financial Summary Box
-      doc.setDrawColor(220, 220, 220);
-      doc.setFillColor(248, 248, 248);
-      doc.roundedRect(14, 30, 269, 16, 2, 2, "FD");
+      // CA Financial Summary Strip
+      doc.setDrawColor(215, 215, 215);
+      doc.setFillColor(247, 247, 247);
+      doc.roundedRect(14, 29, 269, 17, 2, 2, "FD");
 
-      doc.setTextColor(40);
-      doc.setFontSize(8);
+      doc.setTextColor(60);
+      doc.setFontSize(7.5);
       doc.setFont("helvetica", "bold");
-      doc.text("TOTAL TURNOVER", 18, 36);
-      doc.text("TAXABLE BASE", 78, 36);
-      doc.text("TOTAL OUTPUT GST", 138, 36);
-      doc.text("TOTAL BILLS", 198, 36);
-      doc.text("COLLECTION TRAIL", 240, 36);
+      doc.text("TOTAL TURNOVER", 18, 35);
+      doc.text("TAXABLE VALUE", 68, 35);
+      doc.text("CGST (9%)", 116, 35);
+      doc.text("SGST (9%)", 152, 35);
+      doc.text("TOTAL OUTPUT GST", 188, 35);
+      doc.text("COLLECTION TRAIL", 232, 35);
 
-      doc.setFontSize(10);
+      doc.setFontSize(9.5);
       doc.setFont("helvetica", "bold");
       doc.setTextColor(0);
-      doc.text(`Rs. ${metrics.totalRevenue.toLocaleString("en-IN")}`, 18, 42);
-      doc.text(`Rs. ${metrics.gstTaxable.toLocaleString("en-IN")}`, 78, 42);
-      doc.text(`Rs. ${metrics.gstTotalTax.toLocaleString("en-IN")}`, 138, 42);
-      doc.text(`${displayInvoices.length} Bills`, 198, 42);
+      doc.text(`Rs. ${metrics.totalRevenue.toLocaleString("en-IN")}`, 18, 41.5);
+      doc.text(`Rs. ${metrics.gstTaxable.toLocaleString("en-IN")}`, 68, 41.5);
+      doc.text(`Rs. ${metrics.gstCgst.toLocaleString("en-IN")}`, 116, 41.5);
+      doc.text(`Rs. ${metrics.gstSgst.toLocaleString("en-IN")}`, 152, 41.5);
+      doc.text(`Rs. ${metrics.gstTotalTax.toLocaleString("en-IN")}`, 188, 41.5);
 
       doc.setFontSize(7.5);
       doc.setFont("helvetica", "normal");
-      doc.text(`UPI: Rs. ${metrics.upiTotal} | Cash: Rs. ${metrics.cashTotal}`, 240, 42);
+      doc.text(
+        `UPI: Rs. ${metrics.upiTotal} | Cash: Rs. ${metrics.cashTotal} | Card: Rs. ${metrics.cardTotal}`,
+        232,
+        41.5
+      );
 
-      // Invoices table
+      // Itemized CA Audit Table
       const tableRows = displayInvoices.map((inv, idx) => {
         const dateStr = inv.createdAt
           ? new Date(inv.createdAt).toLocaleDateString("en-IN", {
@@ -293,8 +354,9 @@ export function CaReportDialog({
           : "—";
         const itemsStr = inv.items
           ? inv.items.map((it) => it.description).join(", ")
-          : "General Service";
-        const isGst = (inv.gstRate || 0) > 0 || (inv.cgst || 0) > 0;
+          : "Spa Treatment";
+        const cgst = inv.cgst || 0;
+        const sgst = inv.sgst || 0;
 
         return [
           String(idx + 1),
@@ -302,9 +364,11 @@ export function CaReportDialog({
           dateStr,
           inv.customerName + (inv.customerPhone ? `\n${inv.customerPhone}` : ""),
           itemsStr,
+          sacCode,
           `Rs. ${(inv.taxableAmount || inv.total).toLocaleString("en-IN")}`,
-          isGst ? `${inv.gstRate}%` : "Exempt",
-          `Rs. ${((inv.cgst || 0) + (inv.sgst || 0)).toLocaleString("en-IN")}`,
+          `Rs. ${cgst.toLocaleString("en-IN")}`,
+          `Rs. ${sgst.toLocaleString("en-IN")}`,
+          `Rs. ${(cgst + sgst).toLocaleString("en-IN")}`,
           inv.paymentMethod || "UPI",
           `Rs. ${inv.total.toLocaleString("en-IN")}`,
         ];
@@ -314,48 +378,52 @@ export function CaReportDialog({
         startY: 50,
         head: [
           [
-            "#",
-            "Invoice #",
+            "Sl No.",
+            "Invoice No.",
             "Date",
             "Client",
-            "Services",
+            "Service / Treatment",
+            "SAC",
             "Taxable",
-            "Rate",
-            "GST",
+            "CGST",
+            "SGST",
+            "Total GST",
             "Mode",
             "Total",
           ],
         ],
         body: tableRows,
-        theme: "plain",
+        theme: "grid",
         headStyles: {
-          fillColor: [240, 240, 240],
-          textColor: [20, 20, 20],
+          fillColor: [30, 30, 30],
+          textColor: [255, 255, 255],
           fontStyle: "bold",
-          fontSize: 8,
+          fontSize: 7.5,
           halign: "left",
         },
         bodyStyles: {
           fontSize: 7.5,
-          textColor: [30, 30, 30],
+          textColor: [25, 25, 25],
+          lineColor: [220, 220, 220],
         },
         columnStyles: {
-          0: { cellWidth: 10 },
-          1: { cellWidth: 32, fontStyle: "bold" },
-          2: { cellWidth: 22 },
-          3: { cellWidth: 38 },
-          4: { cellWidth: 60 },
-          5: { cellWidth: 25, halign: "right" },
-          6: { cellWidth: 18, halign: "center" },
-          7: { cellWidth: 24, halign: "right" },
-          8: { cellWidth: 18, halign: "center" },
-          9: { cellWidth: 26, halign: "right", fontStyle: "bold" },
+          0: { cellWidth: 11, halign: "center" },
+          1: { cellWidth: 28, fontStyle: "bold" },
+          2: { cellWidth: 21 },
+          3: { cellWidth: 34 },
+          4: { cellWidth: 50 },
+          5: { cellWidth: 16, halign: "center" },
+          6: { cellWidth: 22, halign: "right" },
+          7: { cellWidth: 18, halign: "right" },
+          8: { cellWidth: 18, halign: "right" },
+          9: { cellWidth: 20, halign: "right" },
+          10: { cellWidth: 14, halign: "center" },
+          11: { cellWidth: 22, halign: "right", fontStyle: "bold" },
         },
         margin: { left: 14, right: 14 },
       });
 
-      // Trigger instant direct download of the PDF file
-      const fileName = `spa_billing_report_${period}_${new Date().toISOString().slice(0, 10)}.pdf`;
+      const fileName = `ira_spa_ca_report_${period}_${new Date().toISOString().slice(0, 10)}.pdf`;
       doc.save(fileName);
 
       onOpenChange(false);
@@ -441,6 +509,7 @@ export function CaReportDialog({
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {[
+                { id: "today", label: "Daily (Today)" },
                 { id: "thisMonth", label: "This Month" },
                 { id: "lastMonth", label: "Last Month" },
                 { id: "currentQuarter", label: "Current Quarter" },

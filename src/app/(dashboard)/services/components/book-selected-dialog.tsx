@@ -598,7 +598,6 @@ export function BookSelectedDialog({
         initialCustomerPhone={
           billingBooking.phone !== "-" ? billingBooking.phone : undefined
         }
-        initialTherapist={billingBooking.therapist}
         initialBookingId={billingBooking.rawId}
         initialItems={billedItems}
         onInvoiceCreated={(invoice) => {

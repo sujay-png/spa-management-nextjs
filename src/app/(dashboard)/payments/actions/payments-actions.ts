@@ -48,7 +48,7 @@ export const paymentsService = {
       sacCode: "999722",
       footerNote: "Thank you for visiting. We look forward to seeing you again!",
       email: profile?.email || "",
-      gstin: profile?.businessGst || "",
+      gstin: profile?.businessGst || "29ACFFA5353F1ZF",
       address: profile?.address || "",
       phone: profile?.businessPhone || "",
       defaultGstRate: 18,

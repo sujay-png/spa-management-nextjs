@@ -32,6 +32,7 @@ export default function PaymentsPage() {
   const [mounted, setMounted] = useState(false);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
+  const [payingInvoice, setPayingInvoice] = useState<Invoice | null>(null);
   const [settings, setSettings] = useState<BillingSettings | undefined>(undefined);
   const [stats, setStats] = useState<PaymentStats>({
     todayCollection: 0,
@@ -128,6 +129,11 @@ export default function PaymentsPage() {
   }, [invoices, periodFilter, statusFilter, methodFilter, searchQuery, mounted]);
 
   const handleRowClick = (inv: Invoice) => {
+    if (inv.paymentStatus === "unpaid") {
+      setPayingInvoice(inv);
+      setIsNewBillOpen(true);
+      return;
+    }
     setSelectedInvoice(inv);
     setIsDetailOpen(true);
   };
@@ -422,7 +428,11 @@ export default function PaymentsPage() {
       {/* Dialogs */}
       <NewBillDialog
         open={isNewBillOpen}
-        onOpenChange={setIsNewBillOpen}
+        onOpenChange={(open) => {
+          setIsNewBillOpen(open);
+          if (!open) setPayingInvoice(null);
+        }}
+        initialInvoice={payingInvoice || undefined}
         settings={settings}
         onInvoiceCreated={(newInv) => {
           setInvoices((prev) => {

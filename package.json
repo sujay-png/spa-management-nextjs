@@ -14,7 +14,6 @@
     "@tabler/icons-react": "^3.50.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
-    "flowbite-react": "^0.12.17",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^1.67.0",
