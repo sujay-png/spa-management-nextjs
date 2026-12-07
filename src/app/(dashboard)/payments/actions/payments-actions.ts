@@ -206,11 +206,17 @@ export const paymentsService = {
           const isPaid = (b.payment_status || "").toLowerCase() === "paid";
           const serviceName = b.services || b.service_name || "Spa Treatment";
 
+          const createdDate = new Date(b.created_at || Date.now());
+          const yr = createdDate.getFullYear();
+          const fy = createdDate.getMonth() >= 3
+            ? `${String(yr).slice(-2)}/${String(yr + 1).slice(-2)}`
+            : `${String(yr - 1).slice(-2)}/${String(yr).slice(-2)}`;
+
           return {
             id: `bk-inv-${b.id}`,
             businessRef: Number(businessId),
             bookingId: Number(b.id),
-            invoiceNumber: String(945 + index),
+            invoiceNumber: `INV-${fy}-${945 + index}`,
             customerName: b.customer_ref || b.customer_name || "Customer",
             customerPhone: b.cust_phno || b.phone || "-",
             therapist: b.therapist || "-",
@@ -316,13 +322,13 @@ export const paymentsService = {
     prefix: string = "INV",
     startSeq: number = 945
   ): Promise<string> {
-    // 1. Calculate Indian financial year (e.g. 26-27)
+    // 1. Calculate Indian financial year (e.g. 26/27)
     const now = new Date();
     const year = now.getFullYear();
     const month = now.getMonth();
     const fy = month >= 3
-      ? `${String(year).slice(-2)}-${String(year + 1).slice(-2)}`
-      : `${String(year - 1).slice(-2)}-${String(year).slice(-2)}`;
+      ? `${String(year).slice(-2)}/${String(year + 1).slice(-2)}`
+      : `${String(year - 1).slice(-2)}/${String(year).slice(-2)}`;
 
     // 2. Seed floor at startSeq - 1 (e.g. 944, so the next becomes 945)
     let maxSeq = startSeq - 1;
@@ -352,7 +358,7 @@ export const paymentsService = {
     }
 
     const nextSeq = maxSeq + 1;
-    return String(nextSeq);
+    return `${prefix}-${fy}-${nextSeq}`;
   },
 
   /**

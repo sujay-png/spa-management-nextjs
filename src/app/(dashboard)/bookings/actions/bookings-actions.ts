@@ -472,12 +472,47 @@ export const bookingsService = {
    * UPDATE: Full or partial update of a booking record
    */
   async update(id: string, dto: UpdateBookingDTO): Promise<Booking> {
+    const { data: existing } = await supabase
+      .from("Booking")
+      .select("customer_id, service_id, joined_service:services(service_name)")
+      .eq("id", id)
+      .maybeSingle();
+
     const payload: Record<string, any> = {};
     if (dto.therapist !== undefined) payload.therapist = dto.therapist.trim();
     if (dto.paymentStatus !== undefined) payload.payment_status = dto.paymentStatus;
     if (dto.status !== undefined) payload.booking_status = dto.status;
     if (dto.totalAmount !== undefined) payload.total_amount = dto.totalAmount;
     if (dto.phone !== undefined) payload.cust_phno = dto.phone.trim();
+
+    if (dto.customerName !== undefined || dto.phone !== undefined) {
+      if (existing?.customer_id) {
+        const customerPatch: Record<string, any> = {};
+        if (dto.customerName !== undefined) {
+          customerPatch.customer_name = dto.customerName.trim();
+        }
+        if (dto.phone !== undefined) {
+          customerPatch.customer_phone = dto.phone.trim();
+        }
+        if (Object.keys(customerPatch).length > 0) {
+          await supabase
+            .from("Customers")
+            .update(customerPatch)
+            .eq("id", existing.customer_id);
+        }
+      } else if (dto.customerName !== undefined) {
+        payload.customer_ref = dto.customerName.trim();
+      }
+    }
+
+    if (dto.service !== undefined) {
+      const nextService = dto.service.trim();
+      payload.services = nextService;
+      const joinedSvcName = (existing as any)?.joined_service?.service_name;
+      if (existing?.service_id && joinedSvcName !== nextService) {
+        payload.service_id = null;
+      }
+    }
 
     if (dto.time !== undefined || dto.date !== undefined) {
       const { startTime, endTime } = parseDateTimeRange(dto.date, dto.time);

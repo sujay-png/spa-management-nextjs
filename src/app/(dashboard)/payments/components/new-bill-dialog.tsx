@@ -14,7 +14,12 @@ import {
   BillingSettings,
 } from "@/models/types";
 import { paymentsService } from "../actions/payments-actions";
+import { supabase } from "@/lib/supabase-browser";
 import { printA4Invoice, printA4GstInvoice } from "@/lib/invoice-printer";
+import {
+  buildInvoicePdf,
+  shareInvoicePdfOnWhatsApp,
+} from "@/lib/invoice-whatsapp";
 import {
   Plus,
   Maximize2,
@@ -24,6 +29,7 @@ import {
   Printer,
   Receipt as ReceiptIcon,
   Send,
+  Mail,
   ArrowRight,
   ArrowLeft,
   X,
@@ -102,6 +108,13 @@ export function NewBillDialog({
   const [copiedLink, setCopiedLink] = useState(false);
   const [showCustomerQr, setShowCustomerQr] = useState(false);
   const [showPrintChoice, setShowPrintChoice] = useState(false);
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailFeedback, setEmailFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
   // Step 1 (Draft unpaid invoice created when "Generate QR" is clicked) & Step 2 (Settled)
   const [invoice, setInvoice] = useState<Invoice | null>(null);
@@ -156,8 +169,59 @@ export function NewBillDialog({
       setPosRef("");
       setError(null);
       setShowCustomerQr(false);
+      setShowPrintChoice(false);
+      setShowEmailForm(false);
+      setEmailTo("");
+      setEmailFeedback(null);
     }
   }, [open, initialInvoice]);
+
+  // Pre-fill customer email from Customers table when invoice is ready
+  useEffect(() => {
+    if (!open || !invoice || emailTo.trim()) return;
+    let cancelled = false;
+
+    async function lookupCustomerEmail() {
+      if (!invoice) return;
+      const phone = (invoice.customerPhone || "").trim();
+      const name = (invoice.customerName || "").trim();
+      const bRef = invoice.businessRef ?? currentSettings?.businessRef;
+
+      try {
+        if (phone && phone !== "-") {
+          let q = supabase
+            .from("Customers")
+            .select("customer_email")
+            .eq("customer_phone", phone);
+          if (bRef) q = q.eq("business_ref", bRef);
+          const { data } = await q.limit(1).maybeSingle();
+          if (!cancelled && data?.customer_email) {
+            setEmailTo(String(data.customer_email).trim());
+            return;
+          }
+        }
+
+        if (name && name !== "Guest Customer" && name !== "Customer") {
+          let q = supabase
+            .from("Customers")
+            .select("customer_email")
+            .ilike("customer_name", name);
+          if (bRef) q = q.eq("business_ref", bRef);
+          const { data } = await q.limit(1).maybeSingle();
+          if (!cancelled && data?.customer_email) {
+            setEmailTo(String(data.customer_email).trim());
+          }
+        }
+      } catch {
+        // Leave email input blank if lookup fails
+      }
+    }
+
+    lookupCustomerEmail();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, invoice, currentSettings?.businessRef, emailTo]);
 
   const businessName = currentSettings?.businessName || "Ira Luxury Spa";
   const upiId = currentSettings?.upiId || "7022865999@upi";
@@ -376,36 +440,69 @@ export function NewBillDialog({
     }
   };
 
-  // WhatsApp share ported from invoice_actions.dart
-  const handleWhatsApp = () => {
+  const handleWhatsApp = async () => {
     if (!invoice) return;
-    const itemsList = invoice.items
-      .map((it) => `• ${it.description}  ${formatINR(it.amount)}`)
-      .join("\n");
+    await shareInvoicePdfOnWhatsApp(invoice, currentSettings);
+  };
 
-    const message = [
-      `Hi ${invoice.customerName || "there"},`,
-      `Thank you for visiting *${businessName}* 🌿`,
-      "",
-      `*Invoice:* ${invoice.invoiceNumber}`,
-      itemsList,
-      invoice.discount ? `Discount: -${formatINR(invoice.discount)}` : "",
-      invoice.gstRate ? `GST: ${formatINR((invoice.cgst || 0) + (invoice.sgst || 0))}` : "",
-      `*Total: ${formatINR(invoice.total)}*`,
-      invoice.paymentStatus === "paid" ? `Paid via ${invoice.paymentMethod || "UPI"} ✅` : `Pay via UPI: ${upiId}`,
-      "",
-      "We look forward to welcoming you back soon!",
-    ]
-      .filter(Boolean)
-      .join("\n");
+  const handleSendEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!invoice) return;
+    const recipient = emailTo.trim();
+    if (!recipient) {
+      setEmailFeedback({
+        type: "error",
+        message: "Please enter the customer's email address.",
+      });
+      return;
+    }
 
-    const rawPhone = (invoice.customerPhone || "").replace(/\D/g, "");
-    const targetPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
-    const url = targetPhone
-      ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`
-      : `https://wa.me/?text=${encodeURIComponent(message)}`;
+    setEmailSending(true);
+    setEmailFeedback(null);
+    try {
+      const { doc, fileName } = buildInvoicePdf(invoice, currentSettings);
+      const dataUri = doc.output("datauristring");
+      const pdfBase64 = dataUri.split(",")[1] || "";
 
-    window.open(url, "_blank");
+      const res = await fetch("/api/invoices/email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: recipient,
+          subject: `Invoice ${invoice.invoiceNumber} from ${businessName}`,
+          text: `Hi ${invoice.customerName || "Guest"},\n\nThank you for visiting ${businessName}. Please find your invoice ${invoice.invoiceNumber} (${formatINR(invoice.total)}) attached as a PDF.\n\nWarm regards,\n${businessName}`,
+          fileName,
+          pdfBase64,
+          businessName,
+          customerName: invoice.customerName || "Guest",
+          invoiceNumber: invoice.invoiceNumber,
+          dateStr: invoice.createdAt
+            ? new Date(invoice.createdAt).toLocaleDateString("en-IN")
+            : new Date().toLocaleDateString("en-IN"),
+          totalFormatted: formatINR(invoice.total),
+          paymentStatus: invoice.paymentStatus,
+          paymentMethod: invoice.paymentMethod,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to send invoice email.");
+      }
+
+      setEmailFeedback({
+        type: "success",
+        message: `Invoice PDF sent to ${recipient}.`,
+      });
+    } catch (err) {
+      setEmailFeedback({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Failed to send invoice email.",
+      });
+    } finally {
+      setEmailSending(false);
+    }
   };
 
   // Print A4 (With or Without GST) or Thermal 80mm receipt
@@ -1079,7 +1176,64 @@ export function NewBillDialog({
                 >
                   <Send className="w-4 h-4 mr-1.5 text-emerald-600" /> WhatsApp
                 </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setShowEmailForm((prev) => !prev);
+                    setEmailFeedback(null);
+                  }}
+                  className="h-10 rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs font-semibold"
+                >
+                  <Mail className="w-4 h-4 mr-1.5" /> Email
+                </Button>
               </div>
+
+              {showEmailForm && (
+                <form
+                  onSubmit={handleSendEmail}
+                  className="p-3.5 rounded-xl border border-border bg-secondary/40 space-y-2.5 text-left"
+                >
+                  <p className="text-xs font-semibold text-foreground">
+                    Email Invoice PDF
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="email"
+                      required
+                      value={emailTo}
+                      onChange={(e) => setEmailTo(e.target.value)}
+                      placeholder="customer@example.com"
+                      className="flex-1 h-9 rounded-lg border border-border bg-card px-3 text-xs text-foreground outline-none focus:border-foreground/40"
+                    />
+                    <Button
+                      type="submit"
+                      disabled={emailSending}
+                      className="h-9 px-4 rounded-lg bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold"
+                    >
+                      {emailSending ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                          Sending...
+                        </>
+                      ) : (
+                        "Send PDF"
+                      )}
+                    </Button>
+                  </div>
+                  {emailFeedback && (
+                    <p
+                      className={`text-xs ${
+                        emailFeedback.type === "success"
+                          ? "text-emerald-600"
+                          : "text-destructive"
+                      }`}
+                    >
+                      {emailFeedback.message}
+                    </p>
+                  )}
+                </form>
+              )}
 
               {showPrintChoice && invoice.paymentStatus === "paid" && (
                 <div className="p-3.5 rounded-xl border border-border bg-secondary/40 space-y-2.5 text-left">

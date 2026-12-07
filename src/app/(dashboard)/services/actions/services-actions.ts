@@ -119,6 +119,7 @@ function alignWithPdfCatalog(grouped: ServiceItem[]): ServiceItem[] {
   }));
 
   const matchedMap = new Map<number, ServiceItem>();
+  const unmatched: ServiceItem[] = [];
 
   for (const svc of grouped) {
     let norm = normalizeKey(svc.name);
@@ -147,16 +148,20 @@ function alignWithPdfCatalog(grouped: ServiceItem[]): ServiceItem[] {
         }
         existing.options.sort((a, b) => a.duration - b.duration);
       }
+    } else {
+      unmatched.push(svc);
     }
   }
 
-  if (matchedMap.size === 0) {
+  if (matchedMap.size === 0 && unmatched.length === 0) {
     return mockServices;
   }
 
-  return Array.from(matchedMap.entries())
+  const ordered = Array.from(matchedMap.entries())
     .sort((a, b) => a[0] - b[0])
     .map((entry) => entry[1]);
+
+  return [...ordered, ...unmatched];
 }
 
 export const servicesService = {
@@ -225,9 +230,13 @@ export const servicesService = {
       ? dto.options
       : [{ duration: 60, price: 2000 }];
 
-    // Prepare rows for each duration/pricing tier matching Supabase columns
+    const baseName = dto.name.trim();
+
+    // Prepare rows for each duration/pricing tier matching Supabase columns.
+    // When multiple tiers exist, suffix each with " - <duration> min" so (business_ref, service_name) stays unique;
+    // cleanServiceName() strips the suffix on read to group tiers under one service card.
     const rows = options.map((opt) => ({
-      service_name: dto.name.trim(),
+      service_name: options.length > 1 ? `${baseName} - ${opt.duration} min` : baseName,
       designation: dto.category.trim(),
       description: dto.description.trim(),
       duration: `${opt.duration} min`,
@@ -241,6 +250,9 @@ export const servicesService = {
       .select();
 
     if (error) {
+      if (error.code === "23505" || error.message.includes("services_business_name_idx")) {
+        throw new Error(`A service named "${baseName}" already exists.`);
+      }
       throw new Error(error.message);
     }
 
@@ -259,19 +271,164 @@ export const servicesService = {
    * UPDATE: Modify an existing service in Supabase
    */
   async update(id: string, dto: UpdateServiceDTO): Promise<ServiceItem> {
-    const updatePayload: Record<string, any> = {};
-    if (dto.name !== undefined) updatePayload.service_name = dto.name.trim();
-    if (dto.category !== undefined) updatePayload.designation = dto.category.trim();
-    if (dto.description !== undefined) updatePayload.description = dto.description.trim();
+    const { data: targetRow, error: targetErr } = await supabase
+      .from("services")
+      .select("*")
+      .eq("id", id)
+      .single();
+
+    if (targetErr || !targetRow) {
+      throw new Error(targetErr?.message || "Service not found");
+    }
+
+    const { baseName: oldBaseName } = cleanServiceName(targetRow.service_name || "");
+    const nextBaseName = dto.name !== undefined ? dto.name.trim() : oldBaseName;
+    const nextCategory =
+      dto.category !== undefined ? dto.category.trim() : targetRow.designation;
+    const nextDescription =
+      dto.description !== undefined
+        ? dto.description.trim()
+        : targetRow.description || "";
 
     if (dto.options && dto.options.length > 0) {
-      updatePayload.price = dto.options[0].price;
-      updatePayload.duration = `${dto.options[0].duration} min`;
+      let query = supabase
+        .from("services")
+        .select("id, service_name, duration, price")
+        .order("id", { ascending: true });
+
+      if (targetRow.business_ref !== null && targetRow.business_ref !== undefined) {
+        query = query.eq("business_ref", targetRow.business_ref);
+      } else {
+        query = query.is("business_ref", null);
+      }
+
+      const { data: allBizRows, error: listErr } = await query;
+      if (listErr) {
+        throw new Error(listErr.message);
+      }
+
+      const siblingRows = (allBizRows || []).filter(
+        (r: any) =>
+          cleanServiceName(r.service_name || "").baseName.toLowerCase() ===
+          oldBaseName.toLowerCase()
+      );
+      const rowsToSync = siblingRows.length > 0 ? siblingRows : [targetRow];
+
+      // Match options by existing duration first so unchanged tiers keep their row ID
+      const remainingRows = [...rowsToSync];
+      const matchedPairs: { opt: ServiceOption; row?: any }[] = dto.options.map(
+        (opt) => {
+          const idx = remainingRows.findIndex((r) => {
+            const parsedDur =
+              parseInt(String(r.duration || ""), 10) ||
+              cleanServiceName(r.service_name || "").duration;
+            return parsedDur === opt.duration;
+          });
+          if (idx !== -1) {
+            const [row] = remainingRows.splice(idx, 1);
+            return { opt, row };
+          }
+          return { opt };
+        }
+      );
+
+      for (const pair of matchedPairs) {
+        if (!pair.row && remainingRows.length > 0) {
+          pair.row = remainingRows.shift();
+        }
+      }
+
+      // Delete any leftover rows if durations were removed
+      if (remainingRows.length > 0) {
+        const idsToDelete = remainingRows.map((r) => r.id);
+        const { error: delErr } = await supabase
+          .from("services")
+          .delete()
+          .in("id", idsToDelete);
+        if (delErr) {
+          throw new Error(delErr.message);
+        }
+      }
+
+      const rowsToInsert: Record<string, any>[] = [];
+
+      for (const { opt, row } of matchedPairs) {
+        const rowName =
+          dto.options.length > 1
+            ? `${nextBaseName} - ${opt.duration} min`
+            : nextBaseName;
+
+        if (row) {
+          const { error: updErr } = await supabase
+            .from("services")
+            .update({
+              service_name: rowName,
+              designation: nextCategory,
+              description: nextDescription,
+              duration: `${opt.duration} min`,
+              price: opt.price,
+            })
+            .eq("id", row.id);
+
+          if (updErr) {
+            if (
+              updErr.code === "23505" ||
+              updErr.message.includes("services_business_name_idx")
+            ) {
+              throw new Error(`A service named "${nextBaseName}" already exists.`);
+            }
+            throw new Error(updErr.message);
+          }
+        } else {
+          rowsToInsert.push({
+            service_name: rowName,
+            designation: nextCategory,
+            description: nextDescription,
+            duration: `${opt.duration} min`,
+            price: opt.price,
+            business_ref: targetRow.business_ref ?? null,
+          });
+        }
+      }
+
+      if (rowsToInsert.length > 0) {
+        const { error: insErr } = await supabase
+          .from("services")
+          .insert(rowsToInsert);
+        if (insErr) {
+          if (
+            insErr.code === "23505" ||
+            insErr.message.includes("services_business_name_idx")
+          ) {
+            throw new Error(`A service named "${nextBaseName}" already exists.`);
+          }
+          throw new Error(insErr.message);
+        }
+      }
+
+      const keptOriginalId = matchedPairs.some(
+        (p) => p.row && String(p.row.id) === String(id)
+      );
+      const returnId = keptOriginalId
+        ? String(id)
+        : String(matchedPairs.find((p) => p.row)?.row?.id ?? id);
+
+      return {
+        id: returnId,
+        name: nextBaseName,
+        category: nextCategory,
+        description: nextDescription,
+        options: [...dto.options].sort((a, b) => a.duration - b.duration),
+      };
     }
 
     const { data, error } = await supabase
       .from("services")
-      .update(updatePayload)
+      .update({
+        service_name: nextBaseName,
+        designation: nextCategory,
+        description: nextDescription,
+      })
       .eq("id", id)
       .select()
       .single();
@@ -287,7 +444,7 @@ export const servicesService = {
       name: baseName,
       category: data.designation,
       description: data.description || "",
-      options: dto.options || [{ duration: 60, price: Number(data.price) || 0 }],
+      options: [{ duration: 60, price: Number(data.price) || 0 }],
     };
   },
 

@@ -16,6 +16,8 @@ import {
   Loader2,
   Info,
   FileText,
+  Send,
+  Mail,
 } from "lucide-react";
 import { Invoice, BillingSettings } from "@/models/types";
 import jsPDF from "jspdf";
@@ -75,6 +77,13 @@ export function CaReportDialog({
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [emailTo, setEmailTo] = useState("");
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailFeedback, setEmailFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -260,16 +269,14 @@ export function CaReportDialog({
     });
   }, [periodInvoices, taxFilter]);
 
-  // Direct PDF Download: Daily/Periodic CA Audit Summary Report (for Chartered Accountant)
-  const handleDownloadPdf = async () => {
-    setIsExportingPdf(true);
-    try {
-      const logoPng = await loadLogoPngDataUrl(IRA_LOGO_URL);
-      const doc = new jsPDF({
-        orientation: "landscape",
-        unit: "mm",
-        format: "a4",
-      });
+  // Build CA Audit Summary Report PDF (reused by Download, WhatsApp, and Email)
+  const buildCaReportPdf = async () => {
+    const logoPng = await loadLogoPngDataUrl(IRA_LOGO_URL);
+    const doc = new jsPDF({
+      orientation: "landscape",
+      unit: "mm",
+      format: "a4",
+    });
 
       const generatedAt = new Date().toLocaleString("en-IN", {
         day: "2-digit",
@@ -424,13 +431,103 @@ export function CaReportDialog({
       });
 
       const fileName = `ira_spa_ca_report_${period}_${new Date().toISOString().slice(0, 10)}.pdf`;
-      doc.save(fileName);
+      return { doc, fileName };
+  };
 
+  const handleDownloadPdf = async () => {
+    setIsExportingPdf(true);
+    try {
+      const { doc, fileName } = await buildCaReportPdf();
+      doc.save(fileName);
       onOpenChange(false);
     } catch (err) {
       console.error("PDF generation error:", err);
     } finally {
       setIsExportingPdf(false);
+    }
+  };
+
+  const handleWhatsAppShare = async () => {
+    setIsExportingPdf(true);
+    try {
+      const { doc, fileName } = await buildCaReportPdf();
+      doc.save(fileName);
+
+      const message = [
+        `*${businessName} - Billing & Tax Report*`,
+        `Period: ${dateRange.label}`,
+        `Total Bills: ${metrics.totalInvoices}`,
+        `GST Turnover: ₹${metrics.gstGrossRevenue.toLocaleString("en-IN")} (CGST ₹${metrics.gstCgst.toLocaleString("en-IN")} + SGST ₹${metrics.gstSgst.toLocaleString("en-IN")})`,
+        `Non-GST Turnover: ₹${metrics.nonGstRevenue.toLocaleString("en-IN")}`,
+        `*Gross Turnover: ₹${metrics.totalRevenue.toLocaleString("en-IN")}*`,
+        "",
+        "Please find the downloaded PDF report attached.",
+      ].join("\n");
+
+      window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank");
+    } catch (err) {
+      console.error("WhatsApp report share error:", err);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleSendReportEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const recipient = emailTo.trim();
+    if (!recipient) {
+      setEmailFeedback({
+        type: "error",
+        message: "Please enter a recipient email address.",
+      });
+      return;
+    }
+
+    setEmailSending(true);
+    setEmailFeedback(null);
+    try {
+      const { doc, fileName } = await buildCaReportPdf();
+      const dataUri = doc.output("datauristring");
+      const pdfBase64 = dataUri.split(",")[1] || "";
+
+      const res = await fetch("/api/invoices/email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: recipient,
+          subject: `${businessName} Billing & Tax Report (${dateRange.label})`,
+          text: `Please find attached the Billing & Tax Report for ${dateRange.label}. Gross Turnover: Rs. ${metrics.totalRevenue.toLocaleString("en-IN")} (${metrics.totalInvoices} bills).`,
+          fileName,
+          pdfBase64,
+          businessName,
+          customerName: "Team",
+          invoiceNumber: dateRange.label,
+          summaryLabel: "Report Period",
+          introText: `Please find your ${businessName} Billing & Tax Report attached as a PDF for your records.`,
+          dateStr: new Date().toLocaleDateString("en-IN"),
+          totalFormatted: `₹${metrics.totalRevenue.toLocaleString("en-IN")}`,
+          paymentStatus: "paid",
+          paymentMethod: `${metrics.totalInvoices} Bills`,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to send report email.");
+      }
+
+      setEmailFeedback({
+        type: "success",
+        message: `Report PDF sent to ${recipient}.`,
+      });
+    } catch (err) {
+      setEmailFeedback({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Failed to send report email.",
+      });
+    } finally {
+      setEmailSending(false);
     }
   };
 
@@ -680,8 +777,52 @@ export function CaReportDialog({
           </div>
         </div>
 
-        {/* Footer Actions: Clean Direct PDF Download Only */}
-        <div className="p-4 px-6 border-t border-border bg-card flex items-center justify-between">
+        {/* Inline Email Form when Email is toggled */}
+        {showEmailForm && (
+          <form
+            onSubmit={handleSendReportEmail}
+            className="px-6 py-3 border-t border-border bg-secondary/40 space-y-2"
+          >
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input
+                type="email"
+                required
+                value={emailTo}
+                onChange={(e) => setEmailTo(e.target.value)}
+                placeholder="ca@example.com"
+                className="flex-1 h-9 rounded-lg border border-border bg-card px-3 text-xs text-foreground outline-none focus:border-foreground/40"
+              />
+              <Button
+                type="submit"
+                disabled={emailSending || displayInvoices.length === 0}
+                className="h-9 px-4 rounded-lg bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold"
+              >
+                {emailSending ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    Sending...
+                  </>
+                ) : (
+                  "Send Report PDF"
+                )}
+              </Button>
+            </div>
+            {emailFeedback && (
+              <p
+                className={`text-xs ${
+                  emailFeedback.type === "success"
+                    ? "text-emerald-600"
+                    : "text-destructive"
+                }`}
+              >
+                {emailFeedback.message}
+              </p>
+            )}
+          </form>
+        )}
+
+        {/* Footer Actions: Download, WhatsApp & Email */}
+        <div className="p-4 px-6 border-t border-border bg-card flex flex-wrap items-center justify-between gap-3">
           <Button
             type="button"
             variant="outline"
@@ -691,19 +832,46 @@ export function CaReportDialog({
             Close
           </Button>
 
-          <Button
-            type="button"
-            onClick={handleDownloadPdf}
-            disabled={isExportingPdf || displayInvoices.length === 0}
-            className="text-xs h-10 px-6 rounded-xl bg-foreground text-background hover:bg-foreground/90 font-semibold shadow-2xs"
-          >
-            {isExportingPdf ? (
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-            ) : (
-              <Download className="w-4 h-4 mr-2" />
-            )}
-            {isExportingPdf ? "Generating PDF..." : "Download PDF Report"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleWhatsAppShare}
+              disabled={isExportingPdf || displayInvoices.length === 0}
+              className="text-xs h-10 px-4 rounded-xl border-border bg-card text-foreground hover:bg-secondary font-semibold"
+            >
+              <Send className="w-4 h-4 mr-1.5 text-emerald-600" />
+              WhatsApp
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setShowEmailForm((prev) => !prev);
+                setEmailFeedback(null);
+              }}
+              disabled={displayInvoices.length === 0}
+              className="text-xs h-10 px-4 rounded-xl border-border bg-card text-foreground hover:bg-secondary font-semibold"
+            >
+              <Mail className="w-4 h-4 mr-1.5" />
+              Email
+            </Button>
+
+            <Button
+              type="button"
+              onClick={handleDownloadPdf}
+              disabled={isExportingPdf || displayInvoices.length === 0}
+              className="text-xs h-10 px-6 rounded-xl bg-foreground text-background hover:bg-foreground/90 font-semibold shadow-2xs"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4 mr-2" />
+              )}
+              {isExportingPdf ? "Generating PDF..." : "Download PDF Report"}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

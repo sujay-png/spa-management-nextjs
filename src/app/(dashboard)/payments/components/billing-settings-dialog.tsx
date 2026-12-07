@@ -289,7 +289,7 @@ export function BillingSettingsDialog({
                     placeholder="INV or IRA"
                   />
                   <p className="text-[10px] text-muted-foreground">
-                    Format: {startingInvoiceNumber}
+                    Format: {invoicePrefix}-26/27-{startingInvoiceNumber}
                   </p>
                 </div>
 

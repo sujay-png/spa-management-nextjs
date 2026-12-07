@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Invoice, BillingSettings } from "@/models/types";
 import { printA4Invoice, printA4GstInvoice } from "@/lib/invoice-printer";
+import { shareInvoicePdfOnWhatsApp } from "@/lib/invoice-whatsapp";
 import { useErrorAlert } from "@/components/shared/error-alert-provider";
 
 interface InvoiceDetailDialogProps {
@@ -50,40 +51,8 @@ export function InvoiceDetailDialog({
   const gstin = settings?.gstin || "";
   const upiId = settings?.upiId || "";
 
-  // WhatsApp sharing logic ported from invoice_actions.dart
-  const handleWhatsAppShare = () => {
-    const itemsList = invoice.items
-      .map((it) => `• ${it.description} (₹${it.amount})`)
-      .join("\n");
-
-    const message = [
-      `Hi ${invoice.customerName || "Guest"},`,
-      `Thank you for visiting *${businessName}* 🌿`,
-      "",
-      `*Invoice:* ${invoice.invoiceNumber}`,
-      `*Date:* ${invoice.createdAt ? new Date(invoice.createdAt).toLocaleDateString("en-IN") : ""}`,
-      itemsList,
-      invoice.discount ? `Discount: -₹${invoice.discount}` : "",
-      invoice.gstRate ? `GST (${invoice.gstRate}%): ₹${(invoice.cgst || 0) + (invoice.sgst || 0)}` : "",
-      `*Total: ₹${invoice.total}*`,
-      invoice.paymentStatus === "paid"
-        ? `Paid via ${invoice.paymentMethod || "UPI"} ✅`
-        : upiId
-        ? `Pay via UPI: ${upiId}`
-        : "Payment Pending",
-      "",
-      "We look forward to welcoming you back soon!",
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    const rawPhone = (invoice.customerPhone || "").replace(/\D/g, "");
-    const targetPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
-    const url = targetPhone
-      ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`
-      : `https://wa.me/?text=${encodeURIComponent(message)}`;
-
-    window.open(url, "_blank");
+  const handleWhatsAppShare = async () => {
+    await shareInvoicePdfOnWhatsApp(invoice, settings);
   };
 
   // Print A4 (With or Without GST) or Thermal 80mm receipt
