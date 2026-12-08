@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -12,6 +12,8 @@ import {
   Printer,
   Receipt,
   Send,
+  Mail,
+  Loader2,
   Ban,
   CheckCircle2,
   Clock,
@@ -21,7 +23,11 @@ import {
 } from "lucide-react";
 import { Invoice, BillingSettings } from "@/models/types";
 import { printA4Invoice, printA4GstInvoice } from "@/lib/invoice-printer";
-import { shareInvoicePdfOnWhatsApp } from "@/lib/invoice-whatsapp";
+import {
+  buildInvoicePdf,
+  lookupCustomerContact,
+  shareInvoicePdfOnWhatsApp,
+} from "@/lib/invoice-whatsapp";
 import { useErrorAlert } from "@/components/shared/error-alert-provider";
 
 interface InvoiceDetailDialogProps {
@@ -42,6 +48,37 @@ export function InvoiceDetailDialog({
   const { confirm } = useErrorAlert();
   const [isVoiding, setIsVoiding] = useState(false);
   const [showPrintChoice, setShowPrintChoice] = useState(false);
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [emailTo, setEmailTo] = useState("");
+  const [resolvedPhone, setResolvedPhone] = useState("");
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailFeedback, setEmailFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open || !invoice) return;
+    let cancelled = false;
+    setEmailTo("");
+    setResolvedPhone("");
+    setShowEmailForm(false);
+    setEmailFeedback(null);
+
+    lookupCustomerContact({
+      customerName: invoice.customerName,
+      customerPhone: invoice.customerPhone,
+      businessRef: invoice.businessRef ?? settings?.businessRef,
+    }).then((contact) => {
+      if (cancelled) return;
+      if (contact.email) setEmailTo(contact.email);
+      if (contact.phone) setResolvedPhone(contact.phone);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, invoice, settings?.businessRef]);
 
   if (!invoice) return null;
 
@@ -52,7 +89,70 @@ export function InvoiceDetailDialog({
   const upiId = settings?.upiId || "";
 
   const handleWhatsAppShare = async () => {
-    await shareInvoicePdfOnWhatsApp(invoice, settings);
+    const targetInvoice =
+      resolvedPhone && (!invoice.customerPhone || invoice.customerPhone === "-")
+        ? { ...invoice, customerPhone: resolvedPhone }
+        : invoice;
+    await shareInvoicePdfOnWhatsApp(targetInvoice, settings);
+  };
+
+  const handleSendEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const recipient = emailTo.trim();
+    if (!recipient) {
+      setEmailFeedback({
+        type: "error",
+        message: "Please enter the customer's email address.",
+      });
+      return;
+    }
+
+    setEmailSending(true);
+    setEmailFeedback(null);
+    try {
+      const { doc, fileName } = buildInvoicePdf(invoice, settings);
+      const dataUri = doc.output("datauristring");
+      const pdfBase64 = dataUri.split(",")[1] || "";
+
+      const res = await fetch("/api/invoices/email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: recipient,
+          subject: `Invoice ${invoice.invoiceNumber} from ${businessName}`,
+          text: `Hi ${invoice.customerName || "Guest"},\n\nThank you for visiting ${businessName}. Please find your invoice ${invoice.invoiceNumber} (₹${invoice.total.toLocaleString("en-IN")}) attached as a PDF.\n\nWarm regards,\n${businessName}`,
+          fileName,
+          pdfBase64,
+          businessName,
+          customerName: invoice.customerName || "Guest",
+          invoiceNumber: invoice.invoiceNumber,
+          dateStr: invoice.createdAt
+            ? new Date(invoice.createdAt).toLocaleDateString("en-IN")
+            : new Date().toLocaleDateString("en-IN"),
+          totalFormatted: `₹${invoice.total.toLocaleString("en-IN")}`,
+          paymentStatus: invoice.paymentStatus,
+          paymentMethod: invoice.paymentMethod,
+        }),
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || "Failed to send invoice email.");
+      }
+
+      setEmailFeedback({
+        type: "success",
+        message: `Invoice PDF sent to ${recipient}.`,
+      });
+    } catch (err) {
+      setEmailFeedback({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Failed to send invoice email.",
+      });
+    } finally {
+      setEmailSending(false);
+    }
   };
 
   // Print A4 (With or Without GST) or Thermal 80mm receipt
@@ -298,7 +398,7 @@ export function InvoiceDetailDialog({
 
           {/* Actions Suite */}
           <div className="pt-2 space-y-2.5">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {invoice.paymentStatus === "paid" && (
                 <Button
                   variant="outline"
@@ -309,14 +409,6 @@ export function InvoiceDetailDialog({
                   <Printer className="w-3.5 h-3.5 mr-1.5" /> Print Bill
                 </Button>
               )}
-              {/* <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handlePrintReceipt("thermal80")}
-                className="rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs h-9"
-              >
-                <Receipt className="w-3.5 h-3.5 mr-1.5" /> Thermal 80mm
-              </Button> */}
               <Button
                 variant="outline"
                 size="sm"
@@ -324,6 +416,17 @@ export function InvoiceDetailDialog({
                 className="rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs h-9"
               >
                 <Send className="w-3.5 h-3.5 mr-1.5 text-emerald-600" /> WhatsApp
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setShowEmailForm((prev) => !prev);
+                  setEmailFeedback(null);
+                }}
+                className="rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs h-9"
+              >
+                <Mail className="w-3.5 h-3.5 mr-1.5" /> Email
               </Button>
               {invoice.paymentStatus !== "void" && (
                 <Button
@@ -337,6 +440,53 @@ export function InvoiceDetailDialog({
                 </Button>
               )}
             </div>
+
+            {showEmailForm && (
+              <form
+                onSubmit={handleSendEmail}
+                className="p-3 rounded-xl border border-border bg-secondary/40 space-y-2"
+              >
+                <p className="text-xs font-semibold text-foreground">
+                  Email Invoice PDF
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="email"
+                    required
+                    value={emailTo}
+                    onChange={(e) => setEmailTo(e.target.value)}
+                    placeholder="customer@example.com"
+                    className="flex-1 h-9 rounded-lg border border-border bg-card px-3 text-xs text-foreground outline-none focus:border-foreground/40"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={emailSending}
+                    className="h-9 px-4 rounded-lg bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold"
+                  >
+                    {emailSending ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                        Sending...
+                      </>
+                    ) : (
+                      "Send PDF"
+                    )}
+                  </Button>
+                </div>
+                {emailFeedback && (
+                  <p
+                    className={`text-xs ${
+                      emailFeedback.type === "success"
+                        ? "text-emerald-600"
+                        : "text-destructive"
+                    }`}
+                  >
+                    {emailFeedback.message}
+                  </p>
+                )}
+              </form>
+            )}
 
             {showPrintChoice && invoice.paymentStatus === "paid" && (
               <div className="p-3 rounded-xl border border-border bg-secondary/40 space-y-2">

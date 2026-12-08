@@ -118,7 +118,7 @@ export function EditBookingDialog({
               Edit Booking
             </DialogTitle>
             <span className="text-xs text-white/80">
-              Booking ID: {booking?.bookingId || `Bk${booking?.id}`}
+              Booking ID: {booking?.bookingId || `BK${String(booking?.id || "").padStart(4, "0")}`}
             </span>
           </div>
           <button

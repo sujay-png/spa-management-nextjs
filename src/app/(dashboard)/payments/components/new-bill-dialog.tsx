@@ -18,11 +18,11 @@ import { supabase } from "@/lib/supabase-browser";
 import { printA4Invoice, printA4GstInvoice } from "@/lib/invoice-printer";
 import {
   buildInvoicePdf,
+  lookupCustomerContact,
   shareInvoicePdfOnWhatsApp,
 } from "@/lib/invoice-whatsapp";
 import {
   Plus,
-  Maximize2,
   Copy,
   Check,
   CheckCircle2,
@@ -106,10 +106,10 @@ export function NewBillDialog({
   const [cashReceived, setCashReceived] = useState<string>("");
   const [posRef, setPosRef] = useState<string>("");
   const [copiedLink, setCopiedLink] = useState(false);
-  const [showCustomerQr, setShowCustomerQr] = useState(false);
   const [showPrintChoice, setShowPrintChoice] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [emailTo, setEmailTo] = useState("");
+  const [resolvedPhone, setResolvedPhone] = useState("");
   const [emailSending, setEmailSending] = useState(false);
   const [emailFeedback, setEmailFeedback] = useState<{
     type: "success" | "error";
@@ -168,65 +168,45 @@ export function NewBillDialog({
       }
       setPosRef("");
       setError(null);
-      setShowCustomerQr(false);
       setShowPrintChoice(false);
       setShowEmailForm(false);
       setEmailTo("");
+      setResolvedPhone("");
       setEmailFeedback(null);
     }
   }, [open, initialInvoice]);
 
-  // Pre-fill customer email from Customers table when invoice is ready
+  // Pre-fill customer email and WhatsApp phone from clients table (with Customers fallback)
   useEffect(() => {
-    if (!open || !invoice || emailTo.trim()) return;
+    if (!open || !invoice) return;
     let cancelled = false;
 
-    async function lookupCustomerEmail() {
-      if (!invoice) return;
-      const phone = (invoice.customerPhone || "").trim();
-      const name = (invoice.customerName || "").trim();
-      const bRef = invoice.businessRef ?? currentSettings?.businessRef;
-
-      try {
-        if (phone && phone !== "-") {
-          let q = supabase
-            .from("Customers")
-            .select("customer_email")
-            .eq("customer_phone", phone);
-          if (bRef) q = q.eq("business_ref", bRef);
-          const { data } = await q.limit(1).maybeSingle();
-          if (!cancelled && data?.customer_email) {
-            setEmailTo(String(data.customer_email).trim());
-            return;
-          }
-        }
-
-        if (name && name !== "Guest Customer" && name !== "Customer") {
-          let q = supabase
-            .from("Customers")
-            .select("customer_email")
-            .ilike("customer_name", name);
-          if (bRef) q = q.eq("business_ref", bRef);
-          const { data } = await q.limit(1).maybeSingle();
-          if (!cancelled && data?.customer_email) {
-            setEmailTo(String(data.customer_email).trim());
-          }
-        }
-      } catch {
-        // Leave email input blank if lookup fails
+    lookupCustomerContact({
+      customerName: invoice.customerName,
+      customerPhone: invoice.customerPhone,
+      businessRef: invoice.businessRef ?? currentSettings?.businessRef,
+    }).then((contact) => {
+      if (cancelled) return;
+      if (contact.email && !emailTo.trim()) {
+        setEmailTo(contact.email);
       }
-    }
+      if (contact.phone && !resolvedPhone.trim()) {
+        setResolvedPhone(contact.phone);
+      }
+    });
 
-    lookupCustomerEmail();
     return () => {
       cancelled = true;
     };
-  }, [open, invoice, currentSettings?.businessRef, emailTo]);
+  }, [open, invoice, currentSettings?.businessRef]);
 
   const businessName = currentSettings?.businessName || "Ira Luxury Spa";
   const upiId = currentSettings?.upiId || "7022865999@upi";
   const upiPayeeName = currentSettings?.upiPayeeName || businessName;
-  const invoicePrefix = currentSettings?.invoicePrefix || "IRA";
+  const invoicePrefix =
+    currentSettings?.invoicePrefix && currentSettings.invoicePrefix !== "IRA"
+      ? currentSettings.invoicePrefix
+      : "INV";
   const hasUpi = Boolean(upiId && upiId.includes("@"));
 
   const handleAddItem = () => {
@@ -335,6 +315,7 @@ export function NewBillDialog({
           gstRate,
           paymentStatus: "unpaid",
           paymentMethod: "UPI",
+          notes: "QR_ACTIVE",
           bookingId: initialBookingId,
         });
 
@@ -356,7 +337,15 @@ export function NewBillDialog({
   // Step 1: Save as Unpaid (Pay Later) matching Flutter
   const handlePayLater = async () => {
     if (method === "UPI" && invoice) {
-      // Unpaid invoice is already created and registered in state and parent
+      // Clear QR_ACTIVE so the customer Service Menu screen hides the QR
+      try {
+        await supabase
+          .from("spa_invoices")
+          .update({ notes: null })
+          .eq("id", invoice.id);
+      } catch {
+        // Non-fatal
+      }
       onOpenChange(false);
       return;
     }
@@ -442,7 +431,11 @@ export function NewBillDialog({
 
   const handleWhatsApp = async () => {
     if (!invoice) return;
-    await shareInvoicePdfOnWhatsApp(invoice, currentSettings);
+    const targetInvoice =
+      resolvedPhone && (!invoice.customerPhone || invoice.customerPhone === "-")
+        ? { ...invoice, customerPhone: resolvedPhone }
+        : invoice;
+    await shareInvoicePdfOnWhatsApp(targetInvoice, currentSettings);
   };
 
   const handleSendEmail = async (e: React.FormEvent) => {
@@ -933,40 +926,20 @@ export function NewBillDialog({
                     )}
                   </div>
 
-                  {/* QR Box */}
-                  <div className="flex flex-col items-center justify-center p-4 rounded-2xl border border-border bg-card shadow-xs space-y-3">
-                    <div className="p-3 bg-white rounded-2xl border border-border shadow-xs">
-                      <img
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=4&data=${encodeURIComponent(
-                          dynamicUpiUri
-                        )}`}
-                        alt="Dynamic UPI QR"
-                        className="w-48 h-48 sm:w-52 sm:h-52 object-contain"
-                      />
-                    </div>
-
-                    <div className="text-center space-y-0.5">
+                  {/* UPI Payment Info (QR displayed on Service Menu screen) */}
+                  <div className="flex flex-col items-center justify-center p-5 rounded-2xl border border-border bg-card shadow-xs space-y-3">
+                    <div className="text-center space-y-1">
                       <p className="text-sm font-semibold text-foreground">
                         Pay to {upiPayeeName}
                       </p>
                       <p className="text-xs text-muted-foreground font-mono">{upiId}</p>
-                      <p className="text-[11px] text-muted-foreground pt-0.5">
-                        GPay • PhonePe • Paytm • BHIM • any UPI app
+                      <p className="text-xs text-muted-foreground pt-1">
+                        UPI QR code is shown on the Service Menu screen.
                       </p>
                     </div>
 
-                    {/* Action buttons: Show to customer & Copy pay link */}
+                    {/* Action button: Copy pay link */}
                     <div className="flex items-center gap-2 pt-1 w-full justify-center">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setShowCustomerQr(true)}
-                        className="h-9 px-3.5 rounded-xl border-border bg-card text-foreground hover:bg-secondary text-xs font-medium"
-                      >
-                        <Maximize2 className="w-3.5 h-3.5 mr-1.5" />
-                        Show to customer
-                      </Button>
                       <Button
                         type="button"
                         variant="outline"
@@ -1281,55 +1254,6 @@ export function NewBillDialog({
           )}
         </DialogContent>
       </Dialog>
-
-      {/* FULL-SCREEN CUSTOMER QR VIEW MODAL matching Flutter showCustomerQrView */}
-      {showCustomerQr && (
-        <Dialog open={showCustomerQr} onOpenChange={setShowCustomerQr}>
-          <DialogContent className="!max-w-[440px] !w-[92vw] sm:!max-w-[440px] p-6 text-center bg-card border-border text-foreground shadow-2xl rounded-3xl">
-            <div className="space-y-4">
-              <div>
-                <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold">
-                  {businessName}
-                </p>
-                <p className="text-4xl font-extrabold text-foreground mt-1">
-                  {formatINR(total)}
-                </p>
-                {invoice?.invoiceNumber && (
-                  <p className="text-xs text-muted-foreground font-mono mt-0.5">
-                    {invoice.invoiceNumber}
-                  </p>
-                )}
-              </div>
-
-              <div className="p-4 bg-white rounded-2xl border border-border shadow-md inline-block mx-auto">
-                <img
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=4&data=${encodeURIComponent(
-                    dynamicUpiUri
-                  )}`}
-                  alt="Customer UPI QR"
-                  className="w-56 h-56 object-contain"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <p className="text-sm font-semibold text-foreground">
-                  Pay to {upiPayeeName}
-                </p>
-                <p className="text-xs text-muted-foreground font-mono">{upiId}</p>
-                <p className="text-xs text-muted-foreground">Scan with any UPI app</p>
-              </div>
-
-              <Button
-                type="button"
-                onClick={() => setShowCustomerQr(false)}
-                className="w-full h-10 rounded-xl bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold"
-              >
-                Close QR
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
     </>
   );
 }

@@ -380,7 +380,10 @@ export const paymentsService = {
     const roundOff = Math.round((total - (taxable + gstAmount)) * 100) / 100;
 
     const now = new Date();
-    const prefix = dto.invoicePrefix || "INV";
+    const prefix =
+      dto.invoicePrefix && dto.invoicePrefix !== "IRA"
+        ? dto.invoicePrefix
+        : "INV";
     const startSeq = dto.startingInvoiceNumber || 945;
     const invNumber = await this.getNextInvoiceNumber(bRef, prefix, startSeq);
 
@@ -489,6 +492,7 @@ export const paymentsService = {
           payment_method: details.method,
           payment_ref: details.reference || null,
           paid_at: now,
+          notes: null,
         })
         .eq("id", invoiceId);
     } catch {

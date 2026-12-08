@@ -271,7 +271,10 @@ export const bookingsService = {
       const servicePrice = Number(item.total_amount || item.rate || svc?.price || mappedSvc?.price || 2200);
 
       // Normalized Booking ID
-      const bookingId = item.booking_id || `#${String(rawId).padStart(4, "0")}`;
+      const rawBookingId = item.booking_id
+        ? String(item.booking_id).replace(/^#/, "BK")
+        : `BK${String(rawId).padStart(4, "0")}`;
+      const bookingId = rawBookingId;
 
       const resolvedCustomerName =
         cust?.customer_name ||
@@ -437,7 +440,9 @@ export const bookingsService = {
     return {
       id: String(data.id),
       rawId,
-      bookingId: data.booking_id || `#${String(rawId).padStart(4, "0")}`,
+      bookingId: data.booking_id
+        ? String(data.booking_id).replace(/^#/, "BK")
+        : `BK${String(rawId).padStart(4, "0")}`,
       customerName: cust?.customer_name || dto.customerName,
       phone: cust?.customer_phone || dto.phone || "-",
       service: svc?.service_name || dto.service,
@@ -540,7 +545,9 @@ export const bookingsService = {
     return {
       id: String(data.id),
       rawId,
-      bookingId: data.booking_id || `#${String(rawId).padStart(4, "0")}`,
+      bookingId: data.booking_id
+        ? String(data.booking_id).replace(/^#/, "BK")
+        : `BK${String(rawId).padStart(4, "0")}`,
       customerName: cust?.customer_name || dto.customerName || "Customer",
       phone: cust?.customer_phone || dto.phone || "-",
       service: svc?.service_name || (typeof data.services === "string" ? data.services : null) || dto.service || "Spa Treatment",

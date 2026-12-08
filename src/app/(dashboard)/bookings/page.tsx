@@ -268,7 +268,7 @@ export default function BookingsPage() {
                     <tr key={booking.id} className="transition-colors hover:bg-muted/30">
                       {/* 1. Booking ID (Formatted as #0001 or Bk-XXXX) */}
                       <td className="px-6 py-4 text-sm font-bold text-foreground whitespace-nowrap">
-                        {booking.bookingId || `#${String(booking.id).padStart(4, "0")}`}
+                        {booking.bookingId || `BK${String(booking.id).padStart(4, "0")}`}
                       </td>
 
                       {/* 2. Customer: Name + Phone */}

@@ -1,6 +1,103 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { BillingSettings, Invoice } from "@/models/types";
+import { supabase } from "@/lib/supabase-browser";
+
+export interface CustomerContactLookup {
+  email?: string;
+  phone?: string;
+}
+
+export async function lookupCustomerContact(params: {
+  customerName?: string;
+  customerPhone?: string;
+  businessRef?: number;
+}): Promise<CustomerContactLookup> {
+  const rawPhone = (params.customerPhone || "").trim();
+  const phone = rawPhone && rawPhone !== "-" ? rawPhone : "";
+  const rawName = (params.customerName || "").trim();
+  const name =
+    rawName && rawName !== "Guest Customer" && rawName !== "Customer"
+      ? rawName
+      : "";
+  const bRef = params.businessRef;
+
+  const result: CustomerContactLookup = {};
+
+  try {
+    // 1. Primary lookup in 'clients' table (latest intake record)
+    if (phone) {
+      let q = supabase
+        .from("clients")
+        .select("email, phone")
+        .eq("phone", phone)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (bRef) q = q.eq("business_ref", bRef);
+      const { data } = await q.maybeSingle();
+      if (data) {
+        if (data.email) result.email = String(data.email).trim();
+        if (data.phone) result.phone = String(data.phone).trim();
+      }
+    }
+
+    if ((!result.email || !result.phone) && name) {
+      let q = supabase
+        .from("clients")
+        .select("email, phone")
+        .ilike("name", name)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (bRef) q = q.eq("business_ref", bRef);
+      const { data } = await q.maybeSingle();
+      if (data) {
+        if (!result.email && data.email) result.email = String(data.email).trim();
+        if (!result.phone && data.phone) result.phone = String(data.phone).trim();
+      }
+    }
+
+    // 2. Fallback to 'Customers' table if either field is still missing
+    if ((!result.email || !result.phone) && phone) {
+      let q = supabase
+        .from("Customers")
+        .select("customer_email, customer_phone")
+        .eq("customer_phone", phone)
+        .limit(1);
+      if (bRef) q = q.eq("business_ref", bRef);
+      const { data } = await q.maybeSingle();
+      if (data) {
+        if (!result.email && data.customer_email) {
+          result.email = String(data.customer_email).trim();
+        }
+        if (!result.phone && data.customer_phone) {
+          result.phone = String(data.customer_phone).trim();
+        }
+      }
+    }
+
+    if ((!result.email || !result.phone) && name) {
+      let q = supabase
+        .from("Customers")
+        .select("customer_email, customer_phone")
+        .ilike("customer_name", name)
+        .limit(1);
+      if (bRef) q = q.eq("business_ref", bRef);
+      const { data } = await q.maybeSingle();
+      if (data) {
+        if (!result.email && data.customer_email) {
+          result.email = String(data.customer_email).trim();
+        }
+        if (!result.phone && data.customer_phone) {
+          result.phone = String(data.customer_phone).trim();
+        }
+      }
+    }
+  } catch {
+    // Return whatever was found
+  }
+
+  return result;
+}
 
 function formatINRPlain(n: number): string {
   return `Rs. ${Number(n || 0).toLocaleString("en-IN")}`;

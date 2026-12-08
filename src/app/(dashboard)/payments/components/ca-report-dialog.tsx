@@ -77,6 +77,8 @@ export function CaReportDialog({
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [showWhatsappForm, setShowWhatsappForm] = useState(false);
+  const [whatsappPhone, setWhatsappPhone] = useState("");
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [emailTo, setEmailTo] = useState("");
   const [emailSending, setEmailSending] = useState(false);
@@ -447,7 +449,8 @@ export function CaReportDialog({
     }
   };
 
-  const handleWhatsAppShare = async () => {
+  const handleWhatsAppShare = async (e: React.FormEvent) => {
+    e.preventDefault();
     setIsExportingPdf(true);
     try {
       const { doc, fileName } = await buildCaReportPdf();
@@ -464,7 +467,13 @@ export function CaReportDialog({
         "Please find the downloaded PDF report attached.",
       ].join("\n");
 
-      window.open(`https://wa.me/?text=${encodeURIComponent(message)}`, "_blank");
+      const rawPhone = whatsappPhone.replace(/\D/g, "");
+      const targetPhone = rawPhone.length === 10 ? `91${rawPhone}` : rawPhone;
+      const url = targetPhone
+        ? `https://wa.me/${targetPhone}?text=${encodeURIComponent(message)}`
+        : `https://wa.me/?text=${encodeURIComponent(message)}`;
+
+      window.open(url, "_blank");
     } catch (err) {
       console.error("WhatsApp report share error:", err);
     } finally {
@@ -777,6 +786,39 @@ export function CaReportDialog({
           </div>
         </div>
 
+        {/* Inline WhatsApp Form when WhatsApp is toggled */}
+        {showWhatsappForm && (
+          <form
+            onSubmit={handleWhatsAppShare}
+            className="px-6 py-3 border-t border-border bg-secondary/40 space-y-2"
+          >
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input
+                type="tel"
+                required
+                value={whatsappPhone}
+                onChange={(e) => setWhatsappPhone(e.target.value)}
+                placeholder="Enter WhatsApp number (e.g. 9876543210)"
+                className="flex-1 h-9 rounded-lg border border-border bg-card px-3 text-xs text-foreground outline-none focus:border-foreground/40"
+              />
+              <Button
+                type="submit"
+                disabled={isExportingPdf || displayInvoices.length === 0}
+                className="h-9 px-4 rounded-lg bg-foreground text-background hover:bg-foreground/90 text-xs font-semibold"
+              >
+                {isExportingPdf ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    Preparing...
+                  </>
+                ) : (
+                  "Send via WhatsApp"
+                )}
+              </Button>
+            </div>
+          </form>
+        )}
+
         {/* Inline Email Form when Email is toggled */}
         {showEmailForm && (
           <form
@@ -836,7 +878,10 @@ export function CaReportDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={handleWhatsAppShare}
+              onClick={() => {
+                setShowWhatsappForm((prev) => !prev);
+                setShowEmailForm(false);
+              }}
               disabled={isExportingPdf || displayInvoices.length === 0}
               className="text-xs h-10 px-4 rounded-xl border-border bg-card text-foreground hover:bg-secondary font-semibold"
             >
@@ -849,6 +894,7 @@ export function CaReportDialog({
               variant="outline"
               onClick={() => {
                 setShowEmailForm((prev) => !prev);
+                setShowWhatsappForm(false);
                 setEmailFeedback(null);
               }}
               disabled={displayInvoices.length === 0}
