@@ -161,3 +161,12 @@
   2. Effect Cleanup: Returning `() => clearTimeout(timer)` from `useEffect` cancels stale auto-dismiss timers if a new error arrives early.
 - **The mistake**: Using browser `window.alert()` for Supabase errors, which blocks the main thread and looks out of place in the app UI.
 - **Open question**: Should we also replace `window.confirm()` on delete actions with a styled confirmation dialog?
+
+## 2026-12-09 - Fetching Customers from `clients` with `Booking` Counts
+- **What changed**: Updated `src/app/(dashboard)/customers/actions/customers-actions.ts` so `customersService` reads, creates, updates, and deletes from `clients`, while `getAll()` fetches `Booking` rows in parallel to compute `totalBookings`, `totalSpent`, and `lastVisit`.
+- **Concepts learned**:
+  1. Parallel Queries with `Promise.all`: Fetching `clients` and `Booking` at the same time avoids waiting on two sequential network round-trips.
+  2. Normalized Lookup Maps: Stripping non-digits to the last 10 digits (`normalizePhone`) and lowercasing names lets us match `Booking` rows to `clients` rows even when phone formatting differs (`+91` vs local).
+  3. Deduplication by Key: Using a `Set` on repeated `clients` intake rows keeps one row per customer instead of showing duplicates.
+- **The mistake**: Querying the `Customers` table with hardcoded `0`s for `totalBookings`, which missed intake customers saved in `clients` and ignored real `Booking` counts.
+- **Open question**: Should we create a Postgres view or RPC function to aggregate `Booking` counts on the database side once the table grows large?

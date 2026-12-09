@@ -201,7 +201,7 @@ export function NewBillDialog({
   }, [open, invoice, currentSettings?.businessRef]);
 
   const businessName = currentSettings?.businessName || "Ira Luxury Spa";
-  const upiId = currentSettings?.upiId || "7022865999@upi";
+  const upiId = currentSettings?.upiId?.trim() || "";
   const upiPayeeName = currentSettings?.upiPayeeName || businessName;
   const invoicePrefix =
     currentSettings?.invoicePrefix && currentSettings.invoicePrefix !== "IRA"
@@ -292,7 +292,7 @@ export function NewBillDialog({
 
     if (method === "UPI") {
       if (!hasUpi) {
-        setError("Add your UPI ID in Billing Settings to generate a QR");
+        setError("Billing settings are not set up. Please add your UPI ID in Billing Settings.");
         return;
       }
 
@@ -871,7 +871,7 @@ export function NewBillDialog({
               </div>
 
               {error && (
-                <p className="text-xs text-foreground font-medium bg-secondary p-3 rounded-xl border border-border">
+                <p className="text-xs text-destructive font-medium bg-destructive/10 p-3 rounded-xl border border-destructive/30">
                   {error}
                 </p>
               )}
@@ -1057,7 +1057,7 @@ export function NewBillDialog({
               )}
 
               {error && (
-                <p className="text-xs text-foreground font-medium bg-secondary p-3 rounded-xl border border-border max-w-md mx-auto">
+                <p className="text-xs text-destructive font-medium bg-destructive/10 p-3 rounded-xl border border-destructive/30 max-w-md mx-auto">
                   {error}
                 </p>
               )}

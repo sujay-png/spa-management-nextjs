@@ -59,7 +59,11 @@ export function EditBookingDialog({
       setCustomerName(booking.customerName || "");
       setPhone(booking.phone === "-" ? "" : booking.phone || "");
       setService(booking.service || "");
-      setTherapist(booking.therapist || (therapistList[0] || "diya"));
+      setTherapist(
+        booking.therapist && booking.therapist !== "Unassigned"
+          ? booking.therapist
+          : ""
+      );
       setPaymentStatus(booking.paymentStatus || "Unpaid");
       setStatus(booking.status || "Pending");
       setDate(booking.date || "06-11-2026");
@@ -198,6 +202,7 @@ export function EditBookingDialog({
               onChange={(e) => setTherapist(e.target.value)}
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
+              <option value="">Unassigned</option>
               {therapist && !therapistList.includes(therapist) && (
                 <option value={therapist}>{therapist}</option>
               )}

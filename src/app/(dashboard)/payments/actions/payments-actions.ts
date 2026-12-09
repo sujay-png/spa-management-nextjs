@@ -161,6 +161,10 @@ export const paymentsService = {
         .eq("business_ref", businessId)
         .order("created_at", { ascending: false });
 
+      if (error) {
+        console.error("spa_invoices getInvoices error:", error);
+      }
+
       if (!error && data && data.length > 0) {
         return data.map((row: any) => ({
           id: String(row.id),
@@ -440,16 +444,22 @@ export const paymentsService = {
       };
 
       if (dto.existingId) {
-        await supabase
+        const { error: updateErr } = await supabase
           .from("spa_invoices")
           .update(payload)
           .eq("id", dto.existingId);
+        if (updateErr) {
+          console.error("spa_invoices update error:", updateErr);
+        }
       } else {
-        const { data } = await supabase
+        const { data, error: insertErr } = await supabase
           .from("spa_invoices")
           .insert([payload])
           .select("id")
           .maybeSingle();
+        if (insertErr) {
+          console.error("spa_invoices insert error:", insertErr);
+        }
         if (data?.id) {
           newInvoice.id = String(data.id);
         }
@@ -485,7 +495,7 @@ export const paymentsService = {
   ): Promise<boolean> {
     const now = new Date().toISOString();
     try {
-      await supabase
+      const { error: markPaidErr } = await supabase
         .from("spa_invoices")
         .update({
           payment_status: "paid",
@@ -495,8 +505,11 @@ export const paymentsService = {
           notes: null,
         })
         .eq("id", invoiceId);
-    } catch {
-      // Non-fatal
+      if (markPaidErr) {
+        console.error("spa_invoices markPaid error:", markPaidErr);
+      }
+    } catch (err) {
+      console.error("spa_invoices markPaid exception:", err);
     }
 
     if (details.bookingId) {

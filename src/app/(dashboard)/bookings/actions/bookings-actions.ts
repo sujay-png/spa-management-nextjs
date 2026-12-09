@@ -152,8 +152,9 @@ export const bookingsService = {
         .order("created_at", { ascending: false }),
       supabase
         .from("spa_invoices")
-        .select("id, booking_id, invoice_number, payment_status, payment_method, total")
-        .eq("business_ref", businessId),
+        .select("id, booking_id, invoice_number, customer_name, customer_phone, service_date, payment_status, payment_method, total, created_at")
+        .eq("business_ref", businessId)
+        .order("created_at", { ascending: true }),
       supabase
         .from("Customers")
         .select("id, customer_name, customer_phone")
@@ -214,12 +215,52 @@ export const bookingsService = {
       return null;
     };
 
+    const normPhone = (val: unknown): string => {
+      if (typeof val !== "string" && typeof val !== "number") return "";
+      const digits = String(val).replace(/\D/g, "");
+      return digits.length > 10 ? digits.slice(-10) : digits;
+    };
+    const normName = (val: unknown): string =>
+      typeof val === "string" ? val.trim().toLowerCase() : "";
+
+    const pickBetterInvoice = (existingInv: any, candidateInv: any) => {
+      if (!existingInv) return candidateInv;
+      const existingPaid = (existingInv.payment_status || "").toLowerCase() === "paid";
+      const candidatePaid = (candidateInv.payment_status || "").toLowerCase() === "paid";
+      if (candidatePaid && !existingPaid) return candidateInv;
+      if (existingPaid && !candidatePaid) return existingInv;
+      return candidateInv;
+    };
+
     const invoices = invoicesRes.data || [];
-    // Map invoice by booking_id
     const invoiceByBookingId = new Map<number, any>();
-    invoices.forEach((inv) => {
+    const invoiceByPhoneDate = new Map<string, any>();
+    const invoiceByNameDate = new Map<string, any>();
+
+    invoices.forEach((inv: any) => {
+      const status = (inv.payment_status || "").toLowerCase();
+      if (status === "void") return;
+
       if (inv.booking_id) {
-        invoiceByBookingId.set(Number(inv.booking_id), inv);
+        const key = Number(inv.booking_id);
+        invoiceByBookingId.set(key, pickBetterInvoice(invoiceByBookingId.get(key), inv));
+      }
+
+      const invDate = inv.service_date
+        ? new Date(inv.service_date).toISOString().split("T")[0]
+        : inv.created_at
+        ? new Date(inv.created_at).toISOString().split("T")[0]
+        : "";
+      const pKey = normPhone(inv.customer_phone);
+      const nKey = normName(inv.customer_name);
+
+      if (pKey && invDate) {
+        const key = `${pKey}|${invDate}`;
+        invoiceByPhoneDate.set(key, pickBetterInvoice(invoiceByPhoneDate.get(key), inv));
+      }
+      if (nKey && invDate) {
+        const key = `${nKey}|${invDate}`;
+        invoiceByNameDate.set(key, pickBetterInvoice(invoiceByNameDate.get(key), inv));
       }
     });
 
@@ -231,26 +272,6 @@ export const bookingsService = {
       const mappedCust = custIdNum ? customerMap.get(custIdNum) : undefined;
       const mappedSvc = svcIdNum ? serviceMap.get(svcIdNum) : undefined;
       const rawId = Number(item.id);
-      const linkedInvoice = invoiceByBookingId.get(rawId);
-
-      // Determine payment status
-      let paymentStatus: PaymentStatus = "Pending";
-      let paymentMethod: string | undefined = undefined;
-
-      if (linkedInvoice) {
-        if (linkedInvoice.payment_status === "paid") {
-          paymentStatus = "Paid";
-        } else if (linkedInvoice.payment_status === "unpaid") {
-          paymentStatus = "Unpaid";
-        }
-        paymentMethod = linkedInvoice.payment_method;
-      } else {
-        const rawStatus = (item.payment_status || "").toLowerCase();
-        if (rawStatus === "paid") paymentStatus = "Paid";
-        else if (rawStatus === "unpaid") paymentStatus = "Unpaid";
-        else paymentStatus = "Pending";
-        paymentMethod = item.payment_method;
-      }
 
       // Format date
       let dateStr = "";
@@ -260,6 +281,48 @@ export const bookingsService = {
         dateStr = new Date(item.start_time).toISOString().split("T")[0];
       } else if (item.created_at) {
         dateStr = new Date(item.created_at).toISOString().split("T")[0];
+      }
+
+      const resolvedCustomerName =
+        cust?.customer_name ||
+        mappedCust?.name ||
+        (typeof item.customer_ref === "string" && !item.customer_ref.match(/^\d+$/) ? item.customer_ref : null) ||
+        item.customer_name ||
+        (item.customer_id ? `Customer #${item.customer_id}` : "Walk-in Customer");
+
+      const resolvedPhone =
+        cust?.customer_phone ||
+        mappedCust?.phone ||
+        item.cust_phno ||
+        item.phone ||
+        item.customer_phone ||
+        "-";
+
+      const pKey = normPhone(resolvedPhone);
+      const nKey = normName(resolvedCustomerName);
+      const linkedInvoice =
+        invoiceByBookingId.get(rawId) ||
+        (pKey && dateStr ? invoiceByPhoneDate.get(`${pKey}|${dateStr}`) : undefined) ||
+        (nKey && dateStr ? invoiceByNameDate.get(`${nKey}|${dateStr}`) : undefined);
+
+      // Determine payment status from spa_invoices (fallback to Booking.payment_status)
+      let paymentStatus: PaymentStatus = "Pending";
+      let paymentMethod: string | undefined = undefined;
+
+      if (linkedInvoice) {
+        const invStatus = (linkedInvoice.payment_status || "").toLowerCase();
+        if (invStatus === "paid") {
+          paymentStatus = "Paid";
+        } else if (invStatus === "unpaid") {
+          paymentStatus = "Unpaid";
+        }
+        paymentMethod = linkedInvoice.payment_method;
+      } else {
+        const rawStatus = (item.payment_status || "").toLowerCase();
+        if (rawStatus === "paid") paymentStatus = "Paid";
+        else if (rawStatus === "unpaid") paymentStatus = "Unpaid";
+        else paymentStatus = "Pending";
+        paymentMethod = item.payment_method;
       }
 
       // Format time
@@ -275,20 +338,6 @@ export const bookingsService = {
         ? String(item.booking_id).replace(/^#/, "BK")
         : `BK${String(rawId).padStart(4, "0")}`;
       const bookingId = rawBookingId;
-
-      const resolvedCustomerName =
-        cust?.customer_name ||
-        mappedCust?.name ||
-        (typeof item.customer_ref === "string" && !item.customer_ref.match(/^\d+$/) ? item.customer_ref : null) ||
-        item.customer_name ||
-        (item.customer_id ? `Customer #${item.customer_id}` : "Walk-in Customer");
-
-      const resolvedPhone =
-        cust?.customer_phone ||
-        mappedCust?.phone ||
-        item.cust_phno ||
-        item.phone ||
-        "-";
 
       const resolvedServiceName =
         svc?.service_name ||
@@ -309,7 +358,7 @@ export const bookingsService = {
         serviceDuration,
         servicePrice,
         category: svc?.designation || mappedSvc?.designation || "General",
-        therapist: item.therapist || "Therapist",
+        therapist: item.therapist || "Unassigned",
         paymentStatus,
         paymentMethod,
         date: dateStr,
@@ -407,7 +456,7 @@ export const bookingsService = {
       customer_ref: dto.customerName.trim(),
       service_id: serviceId,
       services: dto.service.trim(),
-      therapist: dto.therapist?.trim() || "diya",
+      therapist: dto.therapist?.trim() || null,
       start_time: startTime,
       end_time: endTime,
       available_slot: startTime,
@@ -449,7 +498,7 @@ export const bookingsService = {
       serviceDuration: "60 min",
       servicePrice: svcPrice,
       category: svc?.designation || "General",
-      therapist: data.therapist || dto.therapist || "Therapist",
+      therapist: data.therapist || dto.therapist || "Unassigned",
       paymentStatus: (data.payment_status || "Pending") as PaymentStatus,
       date: data.available_slot
         ? new Date(data.available_slot).toISOString().split("T")[0]
@@ -484,7 +533,9 @@ export const bookingsService = {
       .maybeSingle();
 
     const payload: Record<string, any> = {};
-    if (dto.therapist !== undefined) payload.therapist = dto.therapist.trim();
+    if (dto.therapist !== undefined) {
+      payload.therapist = dto.therapist.trim() || null;
+    }
     if (dto.paymentStatus !== undefined) payload.payment_status = dto.paymentStatus;
     if (dto.status !== undefined) payload.booking_status = dto.status;
     if (dto.totalAmount !== undefined) payload.total_amount = dto.totalAmount;
@@ -553,7 +604,7 @@ export const bookingsService = {
       service: svc?.service_name || (typeof data.services === "string" ? data.services : null) || dto.service || "Spa Treatment",
       serviceDuration: "60 min",
       servicePrice: Number(data.total_amount || svc?.price || 2200),
-      therapist: data.therapist || dto.therapist || "Therapist",
+      therapist: data.therapist || dto.therapist || "Unassigned",
       paymentStatus: (data.payment_status || "Pending") as PaymentStatus,
       date: data.available_slot
         ? new Date(data.available_slot).toISOString().split("T")[0]
@@ -619,11 +670,6 @@ export const bookingsService = {
         });
       }
     } catch {}
-
-    // 3. Fallback default therapist names if database has no records yet
-    if (names.length === 0) {
-      return ["diya", "aarav", "priya"];
-    }
 
     return names;
   },
