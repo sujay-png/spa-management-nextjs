@@ -92,55 +92,58 @@ export const paymentsService = {
   /**
    * Saves or updates billing settings in Supabase.
    */
-  async saveBillingSettings(settings: BillingSettings): Promise<BillingSettings> {
+async saveBillingSettings(settings: BillingSettings): Promise<BillingSettings> {
     const profile = await authService.getProfile();
-    const businessId = profile?.businessId;
+    const businessId = profile?.businessId ?? settings.businessRef;
+
+    if (!businessId) {
+      throw new Error("Missing business_ref: unable to save billing settings.");
+    }
 
     const payload = {
-      business_ref: businessId,
+      business_ref: Number(businessId),
       business_name: settings.businessName,
       upi_id: settings.upiId || null,
       upi_payee_name: settings.upiPayeeName || null,
       invoice_prefix: settings.invoicePrefix || "INV",
-      starting_invoice_number: settings.startingInvoiceNumber || 945,
+      starting_invoice_number: Number(settings.startingInvoiceNumber) || 945,
       sac_code: settings.sacCode || "999722",
       footer_note: settings.footerNote || null,
       email: settings.email || null,
       gstin: settings.gstin || null,
       address: settings.address || null,
       phone: settings.phone || null,
-      default_gst_rate: settings.defaultGstRate,
-      gst_inclusive: settings.gstInclusive,
+      default_gst_rate: Number(settings.defaultGstRate ?? 18),
+      gst_inclusive: Boolean(settings.gstInclusive),
     };
 
-    try {
-      const { data, error } = await supabase
-        .from("spa_billing_settings")
-        .upsert(payload, { onConflict: "business_ref" })
-        .select()
-        .single();
+    const { data, error } = await supabase
+      .from("spa_billing_settings")
+      .upsert(payload, { onConflict: "business_ref" })
+      .select()
+      .single();
 
-      if (error) throw new Error(error.message);
-
-      return {
-        businessRef: Number(data.business_ref),
-        businessName: data.business_name,
-        upiId: data.upi_id || "",
-        upiPayeeName: data.upi_payee_name || data.business_name,
-        invoicePrefix: data.invoice_prefix || "INV",
-        startingInvoiceNumber: Number(data.starting_invoice_number) || 945,
-        sacCode: data.sac_code || "999722",
-        footerNote: data.footer_note || "",
-        email: data.email || "",
-        gstin: data.gstin || "",
-        address: data.address || "",
-        phone: data.phone || "",
-        defaultGstRate: Number(data.default_gst_rate) || 18,
-        gstInclusive: data.gst_inclusive ?? false,
-      };
-    } catch {
-      return settings;
+    if (error) {
+      console.error("Supabase saveBillingSettings error:", error);
+      throw new Error(error.message);
     }
+
+    return {
+      businessRef: Number(data.business_ref),
+      businessName: data.business_name,
+      upiId: data.upi_id || "",
+      upiPayeeName: data.upi_payee_name || data.business_name,
+      invoicePrefix: data.invoice_prefix || "INV",
+      startingInvoiceNumber: Number(data.starting_invoice_number) || 945,
+      sacCode: data.sac_code || "999722",
+      footerNote: data.footer_note || "",
+      email: data.email || "",
+      gstin: data.gstin || "",
+      address: data.address || "",
+      phone: data.phone || "",
+      defaultGstRate: Number(data.default_gst_rate) || 18,
+      gstInclusive: data.gst_inclusive ?? false,
+    };
   },
 
   /**
