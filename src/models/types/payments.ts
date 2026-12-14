@@ -48,6 +48,10 @@ export interface BillingSettings {
   gstin?: string;
   address?: string;
   phone?: string;
+  bankAccountHolder?: string;
+  bankName?: string;
+  bankAccountNo?: string;
+  bankBranchIfsc?: string;
   defaultGstRate: number;
   gstInclusive: boolean;
 }

@@ -81,6 +81,10 @@ export const paymentsService = {
         gstin: data.gstin || defaultSettings.gstin,
         address: data.address || defaultSettings.address,
         phone: data.phone || defaultSettings.phone,
+        bankAccountHolder: data.bank_account_holder || "",
+        bankName: data.bank_name || "",
+        bankAccountNo: data.bank_account_no || "",
+        bankBranchIfsc: data.bank_branch_ifsc || "",
         defaultGstRate: Number(data.default_gst_rate) || 18,
         gstInclusive: data.gst_inclusive ?? false,
       };
@@ -113,6 +117,10 @@ async saveBillingSettings(settings: BillingSettings): Promise<BillingSettings> {
       gstin: settings.gstin || null,
       address: settings.address || null,
       phone: settings.phone || null,
+      bank_account_holder: settings.bankAccountHolder || null,
+      bank_name: settings.bankName || null,
+      bank_account_no: settings.bankAccountNo || null,
+      bank_branch_ifsc: settings.bankBranchIfsc || null,
       default_gst_rate: Number(settings.defaultGstRate ?? 18),
       gst_inclusive: Boolean(settings.gstInclusive),
     };
@@ -141,6 +149,10 @@ async saveBillingSettings(settings: BillingSettings): Promise<BillingSettings> {
       gstin: data.gstin || "",
       address: data.address || "",
       phone: data.phone || "",
+      bankAccountHolder: data.bank_account_holder || "",
+      bankName: data.bank_name || "",
+      bankAccountNo: data.bank_account_no || "",
+      bankBranchIfsc: data.bank_branch_ifsc || "",
       defaultGstRate: Number(data.default_gst_rate) || 18,
       gstInclusive: data.gst_inclusive ?? false,
     };

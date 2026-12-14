@@ -44,6 +44,10 @@ export function BillingSettingsDialog({
   const [startingInvoiceNumber, setStartingInvoiceNumber] = useState<number>(945);
   const [sacCode, setSacCode] = useState("999722");
   const [footerNote, setFooterNote] = useState("Thank you for visiting Ira Luxury Spa!");
+  const [bankAccountHolder, setBankAccountHolder] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [bankAccountNo, setBankAccountNo] = useState("");
+  const [bankBranchIfsc, setBankBranchIfsc] = useState("");
 
   useEffect(() => {
     if (open) {
@@ -63,6 +67,10 @@ export function BillingSettingsDialog({
       if (data.startingInvoiceNumber) setStartingInvoiceNumber(data.startingInvoiceNumber);
       if (data.sacCode) setSacCode(data.sacCode);
       if (data.footerNote) setFooterNote(data.footerNote);
+      setBankAccountHolder(data.bankAccountHolder || "");
+      setBankName(data.bankName || "");
+      setBankAccountNo(data.bankAccountNo || "");
+      setBankBranchIfsc(data.bankBranchIfsc || "");
     } catch {
       // Use defaults
     } finally {
@@ -81,6 +89,10 @@ export function BillingSettingsDialog({
         startingInvoiceNumber: Number(startingInvoiceNumber) || 945,
         sacCode,
         footerNote,
+        bankAccountHolder: bankAccountHolder.trim(),
+        bankName: bankName.trim(),
+        bankAccountNo: bankAccountNo.trim(),
+        bankBranchIfsc: bankBranchIfsc.trim(),
       });
       if (onSaved) onSaved(saved);
       onOpenChange(false);
@@ -315,6 +327,51 @@ export function BillingSettingsDialog({
                     className="bg-background border-border text-foreground text-xs"
                     placeholder="e.g. Thank you for your visit!"
                   />
+                </div>
+              </div>
+
+              {/* Company's Bank Details (printed on Invoice footer) */}
+              <div className="pt-2 border-t border-border space-y-3">
+                <p className="text-xs font-semibold text-foreground">
+                  Company&apos;s Bank Details (Invoice Footer)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs text-foreground font-medium">A/c Holder&apos;s Name</Label>
+                    <Input
+                      value={bankAccountHolder}
+                      onChange={(e) => setBankAccountHolder(e.target.value)}
+                      className="bg-background border-border text-foreground text-xs"
+                      placeholder="e.g. IRA SPA PRIVATE LIMITED"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs text-foreground font-medium">Bank Name</Label>
+                    <Input
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      className="bg-background border-border text-foreground text-xs"
+                      placeholder="e.g. HDFC Bank Current A/c"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs text-foreground font-medium">A/c No.</Label>
+                    <Input
+                      value={bankAccountNo}
+                      onChange={(e) => setBankAccountNo(e.target.value)}
+                      className="bg-background border-border text-foreground font-mono text-xs"
+                      placeholder="e.g. 013321010000214"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs text-foreground font-medium">Branch &amp; IFS Code</Label>
+                    <Input
+                      value={bankBranchIfsc}
+                      onChange={(e) => setBankBranchIfsc(e.target.value)}
+                      className="bg-background border-border text-foreground font-mono text-xs"
+                      placeholder="e.g. Pandeshwar & HDFC0001234"
+                    />
+                  </div>
                 </div>
               </div>
 

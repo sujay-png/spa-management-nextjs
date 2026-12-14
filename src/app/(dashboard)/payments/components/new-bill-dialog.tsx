@@ -122,11 +122,12 @@ export function NewBillDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch / sync billing settings
+  // Fetch / sync latest billing settings from Supabase whenever dialog opens
   useEffect(() => {
     if (settings) {
       setCurrentSettings(settings);
-    } else if (open) {
+    }
+    if (open) {
       paymentsService
         .getBillingSettings()
         .then((s) => {
@@ -453,7 +454,7 @@ export function NewBillDialog({
     setEmailSending(true);
     setEmailFeedback(null);
     try {
-      const { doc, fileName } = buildInvoicePdf(invoice, currentSettings);
+      const { doc, fileName } = await buildInvoicePdf(invoice, currentSettings);
       const dataUri = doc.output("datauristring");
       const pdfBase64 = dataUri.split(",")[1] || "";
 

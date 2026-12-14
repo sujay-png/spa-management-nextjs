@@ -22,6 +22,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Invoice, BillingSettings } from "@/models/types";
+import { paymentsService } from "../actions/payments-actions";
 import { printA4Invoice, printA4GstInvoice } from "@/lib/invoice-printer";
 import {
   buildInvoicePdf,
@@ -46,6 +47,7 @@ export function InvoiceDetailDialog({
   onInvoiceVoided,
 }: InvoiceDetailDialogProps) {
   const { confirm } = useErrorAlert();
+  const [currentSettings, setCurrentSettings] = useState<BillingSettings | undefined>(settings);
   const [isVoiding, setIsVoiding] = useState(false);
   const [showPrintChoice, setShowPrintChoice] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
@@ -58,6 +60,21 @@ export function InvoiceDetailDialog({
   } | null>(null);
 
   useEffect(() => {
+    if (settings) setCurrentSettings(settings);
+    if (!open) return;
+    let cancelled = false;
+    paymentsService
+      .getBillingSettings()
+      .then((s) => {
+        if (!cancelled && s) setCurrentSettings(s);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, settings]);
+
+  useEffect(() => {
     if (!open || !invoice) return;
     let cancelled = false;
     setEmailTo("");
@@ -68,7 +85,7 @@ export function InvoiceDetailDialog({
     lookupCustomerContact({
       customerName: invoice.customerName,
       customerPhone: invoice.customerPhone,
-      businessRef: invoice.businessRef ?? settings?.businessRef,
+      businessRef: invoice.businessRef ?? currentSettings?.businessRef,
     }).then((contact) => {
       if (cancelled) return;
       if (contact.email) setEmailTo(contact.email);
@@ -78,22 +95,22 @@ export function InvoiceDetailDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, invoice, settings?.businessRef]);
+  }, [open, invoice, currentSettings?.businessRef]);
 
   if (!invoice) return null;
 
-  const businessName = settings?.businessName || "Ira Luxury Spa";
-  const address = settings?.address || "";
-  const phone = settings?.phone || "";
-  const gstin = settings?.gstin || "";
-  const upiId = settings?.upiId || "";
+  const businessName = currentSettings?.businessName || "Ira Luxury Spa";
+  const address = currentSettings?.address || "";
+  const phone = currentSettings?.phone || "";
+  const gstin = currentSettings?.gstin || "";
+  const upiId = currentSettings?.upiId || "";
 
   const handleWhatsAppShare = async () => {
     const targetInvoice =
       resolvedPhone && (!invoice.customerPhone || invoice.customerPhone === "-")
         ? { ...invoice, customerPhone: resolvedPhone }
         : invoice;
-    await shareInvoicePdfOnWhatsApp(targetInvoice, settings);
+    await shareInvoicePdfOnWhatsApp(targetInvoice, currentSettings);
   };
 
   const handleSendEmail = async (e: React.FormEvent) => {
@@ -110,7 +127,7 @@ export function InvoiceDetailDialog({
     setEmailSending(true);
     setEmailFeedback(null);
     try {
-      const { doc, fileName } = buildInvoicePdf(invoice, settings);
+      const { doc, fileName } = await buildInvoicePdf(invoice, currentSettings);
       const dataUri = doc.output("datauristring");
       const pdfBase64 = dataUri.split(",")[1] || "";
 
@@ -158,12 +175,12 @@ export function InvoiceDetailDialog({
   // Print A4 (With or Without GST) or Thermal 80mm receipt
   const handlePrintReceipt = (paperType: "a4" | "a4-gst" | "thermal80") => {
     if (paperType === "a4") {
-      printA4Invoice(invoice, settings);
+      printA4Invoice(invoice, currentSettings);
       setShowPrintChoice(false);
       return;
     }
     if (paperType === "a4-gst") {
-      printA4GstInvoice(invoice, settings);
+      printA4GstInvoice(invoice, currentSettings);
       setShowPrintChoice(false);
       return;
     }

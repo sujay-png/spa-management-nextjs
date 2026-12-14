@@ -119,414 +119,25 @@ function formatDateTime(dateStr?: string): string {
 }
 
 /**
- * Generates and triggers print for a clean A4 non-GST Customer Bill.
- * (GST Tax Invoices are exported separately via CaReportDialog.)
+ * Generates and triggers print for an A4 Tally-style Non-GST Customer Bill.
  */
 export function printA4Invoice(invoice: Invoice, settings?: BillingSettings): void {
-  const businessName =
-    settings?.businessName && settings.businessName !== "Spa Management"
-      ? settings.businessName.toUpperCase()
-      : "IRA SPA PRIVATE LIMITED";
-  const address = settings?.address || "Mangalore, Dakshina Kannada, Karnataka";
-  const phone = settings?.phone || "7022865999";
-  const email = settings?.email || "customercare@iraspa.in";
-  const logoUrl =
-    "https://www.iraspa.in/_astro/logo.Dx6K46Uf_ZsIHmH.webp?dpl=dpl_Ejtpc48tcR5AYJYsEYRh21CA3uMr";
-
-  const rawFooter = settings?.footerNote || "";
-  const isLegacyWarrantyNote =
-    /manufacturing\s*defects|guaranteed\s*for\s*25\s*years/i.test(rawFooter);
-  const footerNote =
-    rawFooter && !isLegacyWarrantyNote
-      ? rawFooter
-      : "Thank you for visiting Ira Spa. We look forward to welcoming you again.";
-
-  const isPaid = invoice.paymentStatus === "paid";
-  const invoiceDate = formatDate(invoice.createdAt || invoice.serviceDate);
-  const paidDateTime = formatDateTime(invoice.paidAt || invoice.createdAt);
-  const billTotal = Math.max(0, invoice.subtotal - (invoice.discount || 0));
-
-  const rowsHtml = invoice.items
-    .map((item, idx) => {
-      return `
-        <tr>
-          <td style="padding: 10px 8px; border-bottom: 1px solid #e5e5e5; text-align: center; font-size: 13px;">${idx + 1}</td>
-          <td style="padding: 10px 8px; border-bottom: 1px solid #e5e5e5; font-size: 13px; font-weight: 500;">${item.description || "Spa Treatment"}</td>
-          <td style="padding: 10px 8px; border-bottom: 1px solid #e5e5e5; text-align: center; font-size: 13px;">${item.qty}</td>
-          <td style="padding: 10px 8px; border-bottom: 1px solid #e5e5e5; text-align: right; font-size: 13px;">${formatINR(item.rate)}</td>
-          <td style="padding: 10px 8px; border-bottom: 1px solid #e5e5e5; text-align: right; font-size: 13px; font-weight: 600;">${formatINR(item.amount)}</td>
-        </tr>
-      `;
-    })
-    .join("");
-
-  const words = amountInWords(billTotal);
-
-  const printHtml = `
-    <!DOCTYPE html>
-    <html lang="en">
-      <head>
-        <meta charset="utf-8" />
-        <title>Bill - ${invoice.invoiceNumber}</title>
-        <style>
-          @page {
-            size: A4 portrait;
-            margin: 0;
-          }
-          * {
-            box-sizing: border-box;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-          body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            color: #000;
-            background: #fff;
-            margin: 0;
-            padding: 16mm 18mm;
-            line-height: 1.45;
-          }
-          .invoice-container {
-            max-width: 100%;
-            margin: 0 auto;
-          }
-          .header-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            margin-bottom: 24px;
-            padding-bottom: 16px;
-            border-bottom: 1.5px solid #000;
-          }
-          .brand-wrap {
-            display: flex;
-            align-items: flex-start;
-            gap: 14px;
-          }
-          .company-logo {
-            width: 56px;
-            height: 56px;
-            border: 1px solid #d4d4d4;
-            border-radius: 8px;
-            padding: 4px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            flex-shrink: 0;
-            background: #fff;
-            overflow: hidden;
-          }
-          .company-logo img {
-            width: 100%;
-            height: 100%;
-            object-fit: contain;
-          }
-          .biz-brand {
-            font-size: 20px;
-            font-weight: 800;
-            color: #000;
-            letter-spacing: -0.3px;
-            margin: 0 0 4px 0;
-          }
-          .biz-info {
-            font-size: 12px;
-            color: #444;
-            line-height: 1.5;
-          }
-          .invoice-title-block {
-            text-align: right;
-          }
-          .invoice-title {
-            font-size: 24px;
-            font-weight: 800;
-            letter-spacing: 2px;
-            color: #000;
-            margin: 0 0 8px 0;
-          }
-          .invoice-meta-item {
-            font-size: 13px;
-            color: #444;
-            margin-bottom: 2px;
-          }
-          .invoice-meta-item strong {
-            color: #000;
-          }
-          .status-badge {
-            display: inline-block;
-            margin-top: 8px;
-            padding: 3px 14px;
-            font-size: 11px;
-            font-weight: 800;
-            letter-spacing: 1.5px;
-            text-transform: uppercase;
-            border: 1.5px solid #000;
-            border-radius: 4px;
-            color: #000;
-          }
-          .billed-box {
-            background-color: #f8f8f8;
-            border: 1px solid #e5e5e5;
-            border-radius: 8px;
-            padding: 14px 18px;
-            display: flex;
-            justify-content: space-between;
-            margin-bottom: 24px;
-          }
-          .box-col-left {
-            width: 55%;
-          }
-          .box-col-right {
-            width: 45%;
-          }
-          .box-label {
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 1px;
-            color: #666;
-            text-transform: uppercase;
-            margin-bottom: 4px;
-          }
-          .box-name {
-            font-size: 15px;
-            font-weight: 700;
-            color: #000;
-            margin-bottom: 2px;
-          }
-          .box-sub {
-            font-size: 12px;
-            color: #444;
-          }
-          table.items-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-bottom: 24px;
-          }
-          table.items-table th {
-            background-color: #000;
-            color: #fff;
-            padding: 10px 8px;
-            font-size: 11px;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-          }
-          .summary-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            margin-bottom: 36px;
-          }
-          .summary-left {
-            width: 52%;
-          }
-          .summary-right {
-            width: 42%;
-          }
-          .words-block {
-            margin-bottom: 16px;
-          }
-          .words-text {
-            font-size: 13px;
-            font-style: italic;
-            color: #000;
-            margin-top: 2px;
-          }
-          .payment-block {
-            font-size: 12px;
-            color: #333;
-          }
-          .totals-table {
-            width: 100%;
-            font-size: 13px;
-          }
-          .totals-table td {
-            padding: 4px 0;
-          }
-          .totals-table .val {
-            text-align: right;
-            font-variant-numeric: tabular-nums;
-          }
-          .total-paid-bar {
-            background-color: #000;
-            color: #fff;
-            padding: 10px 14px;
-            border-radius: 4px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            font-size: 15px;
-            font-weight: 700;
-            margin-top: 10px;
-          }
-          .footer-section {
-            margin-top: 48px;
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-end;
-            padding-top: 16px;
-            border-top: 1px solid #e5e5e5;
-            page-break-inside: avoid;
-          }
-          .thank-you {
-            font-size: 12px;
-            color: #444;
-            max-width: 60%;
-          }
-          .sign-block {
-            text-align: right;
-          }
-          .sign-line {
-            display: inline-block;
-            width: 180px;
-            border-top: 1px solid #000;
-            margin-bottom: 6px;
-          }
-          .sign-for {
-            font-size: 11px;
-            color: #444;
-          }
-          .sign-title {
-            font-size: 12px;
-            font-weight: 700;
-            color: #000;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="invoice-container">
-          <!-- Top Header -->
-          <div class="header-row">
-            <div class="brand-wrap">
-              <div class="company-logo">
-                <img src="${logoUrl}" alt="${businessName} Logo" />
-              </div>
-              <div>
-                <div class="biz-brand">${businessName}</div>
-                <div class="biz-info">${address}</div>
-                <div class="biz-info">${[phone ? `Ph: ${phone}` : "", email].filter(Boolean).join("  |  ")}</div>
-              </div>
-            </div>
-
-            <div class="invoice-title-block">
-              <div class="invoice-title">BILL</div>
-              <div class="invoice-meta-item">Bill No.: <strong>${invoice.invoiceNumber}</strong></div>
-              <div class="invoice-meta-item">Date: <strong>${invoiceDate}</strong></div>
-              <div>
-                <span class="status-badge">${invoice.paymentStatus.toUpperCase()}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Billed To & Service Details Box -->
-          <div class="billed-box">
-            <div class="box-col-left">
-              <div class="box-label">BILLED TO</div>
-              <div class="box-name">${invoice.customerName || "Walk-in Customer"}</div>
-              ${invoice.customerPhone ? `<div class="box-sub">Ph: ${invoice.customerPhone}</div>` : ""}
-            </div>
-
-            <div class="box-col-right">
-              <div class="box-label">SERVICE DETAILS</div>
-              <div class="box-sub">Date: ${invoiceDate}</div>
-              ${invoice.bookingId ? `<div class="box-sub">Booking: BK-${String(invoice.bookingId).padStart(4, "0")}</div>` : ""}
-            </div>
-          </div>
-
-          <!-- Items Table -->
-          <table class="items-table">
-            <thead>
-              <tr>
-                <th style="width: 7%; text-align: center;">#</th>
-                <th style="width: 49%; text-align: left;">SERVICE / TREATMENT</th>
-                <th style="width: 10%; text-align: center;">QTY</th>
-                <th style="width: 17%; text-align: right;">RATE</th>
-                <th style="width: 17%; text-align: right;">AMOUNT</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsHtml}
-            </tbody>
-          </table>
-
-          <!-- Totals and Payment Summary -->
-          <div class="summary-row">
-            <div class="summary-left">
-              <div class="words-block">
-                <div class="box-label">AMOUNT IN WORDS</div>
-                <div class="words-text">${words}</div>
-              </div>
-
-              <div class="payment-block">
-                <div class="box-label">PAYMENT</div>
-                <div>${isPaid ? `Received via ${invoice.paymentMethod || "UPI"} on ${paidDateTime}` : "Payment Pending"}</div>
-              </div>
-            </div>
-
-            <div class="summary-right">
-              <table class="totals-table">
-                <tbody>
-                  <tr>
-                    <td>Subtotal</td>
-                    <td class="val">₹${formatINR(invoice.subtotal)}</td>
-                  </tr>
-                  ${
-                    invoice.discount > 0
-                      ? `<tr>
-                          <td>Discount</td>
-                          <td class="val">-₹${formatINR(invoice.discount)}</td>
-                        </tr>`
-                      : ""
-                  }
-                </tbody>
-              </table>
-
-              <div class="total-paid-bar">
-                <span>${isPaid ? "TOTAL PAID" : "TOTAL PAYABLE"}</span>
-                <span>₹${formatINR(billTotal)}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Bottom Footer -->
-          <div class="footer-section">
-            <div class="thank-you">
-              ${footerNote}
-            </div>
-
-            <div class="sign-block">
-              <div class="sign-line"></div>
-              <div class="sign-for">For ${businessName}</div>
-              <div class="sign-title">Authorised Signatory</div>
-            </div>
-          </div>
-        </div>
-
-        <script>
-          window.onload = function() {
-            window.print();
-            setTimeout(function() {
-              window.close();
-            }, 600);
-          };
-        </script>
-      </body>
-    </html>
-  `;
-
-  const printWin = window.open("", "_blank", "width=850,height=950");
-  if (printWin) {
-    printWin.document.open();
-    printWin.document.write(printHtml);
-    printWin.document.close();
-  }
+  openTallyPrintWindow(invoice, settings, false);
 }
-
 
 /**
  * Generates and triggers print for the A4 Tally-style GST Tax Invoice
- * with Ira Spa logo, GSTIN 29ACFFA5353F1ZF, and full CGST/SGST breakdown.
+ * with Ira Spa logo, GSTIN, and full CGST/SGST breakdown.
  */
 export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings): void {
+  openTallyPrintWindow(invoice, settings, true);
+}
+
+function openTallyPrintWindow(
+  invoice: Invoice,
+  settings: BillingSettings | undefined,
+  isGst: boolean
+): void {
   const businessName =
     settings?.businessName && settings.businessName !== "Spa Management"
       ? settings.businessName.toUpperCase()
@@ -552,11 +163,24 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
 
   const gstRate = invoice.gstRate > 0 ? invoice.gstRate : 18;
   const halfGstRate = (gstRate / 2).toFixed(0);
-  const taxableValue = invoice.taxableAmount ?? Math.max(0, invoice.subtotal - (invoice.discount || 0));
-  const cgstAmount = invoice.cgst > 0 ? invoice.cgst : Math.round(taxableValue * (Number(halfGstRate) / 100));
-  const sgstAmount = invoice.sgst > 0 ? invoice.sgst : Math.round(taxableValue * (Number(halfGstRate) / 100));
+  const taxableValue =
+    invoice.taxableAmount ?? Math.max(0, invoice.subtotal - (invoice.discount || 0));
+  const cgstAmount = isGst
+    ? invoice.cgst > 0
+      ? invoice.cgst
+      : Math.round(taxableValue * (Number(halfGstRate) / 100))
+    : 0;
+  const sgstAmount = isGst
+    ? invoice.sgst > 0
+      ? invoice.sgst
+      : Math.round(taxableValue * (Number(halfGstRate) / 100))
+    : 0;
   const totalTax = cgstAmount + sgstAmount;
-  const grandTotal = invoice.gstRate > 0 ? invoice.total : taxableValue + totalTax;
+  const grandTotal = isGst
+    ? invoice.gstRate > 0
+      ? invoice.total
+      : taxableValue + totalTax
+    : Math.max(0, invoice.subtotal - (invoice.discount || 0));
 
   const rowsHtml = invoice.items
     .map((item, idx) => {
@@ -565,9 +189,10 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
         <tr class="item-row">
           <td class="col-sl">${idx + 1}</td>
           <td class="col-desc"><strong>${item.description || "Spa Treatment"}</strong></td>
-          <td class="col-sac">${itemSac}</td>
+          ${isGst ? `<td class="col-sac">${itemSac}</td>` : ""}
           <td class="col-qty">${item.qty}</td>
           <td class="col-rate">${formatINR(item.rate)}</td>
+          <td class="col-per"></td>
           <td class="col-amt"><strong>${formatINR(item.amount)}</strong></td>
         </tr>
       `;
@@ -576,13 +201,14 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
 
   const totalWords = amountInWords(grandTotal).replace(/^Rupees\s+/i, "INR ");
   const taxWords = amountInWords(totalTax).replace(/^Rupees\s+/i, "INR ");
+  const docTitle = isGst ? "TAX INVOICE" : "BILL";
 
   const printHtml = `
     <!DOCTYPE html>
     <html lang="en">
       <head>
         <meta charset="utf-8" />
-        <title>Tax Invoice - ${invoice.invoiceNumber}</title>
+        <title>${docTitle} - ${invoice.invoiceNumber}</title>
         <style>
           @page {
             size: A4 portrait;
@@ -729,11 +355,12 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
             border-right: none;
           }
           .col-sl { width: 7%; text-align: center; }
-          .col-desc { width: 47%; text-align: left; }
-          .col-sac { width: 12%; text-align: center; font-family: monospace; }
-          .col-qty { width: 9%; text-align: center; }
-          .col-rate { width: 12%; text-align: right; }
-          .col-amt { width: 13%; text-align: right; font-variant-numeric: tabular-nums; }
+          .col-desc { width: ${isGst ? "43%" : "53%"}; text-align: left; }
+          .col-sac { width: 11%; text-align: center; font-family: monospace; }
+          .col-qty { width: 8%; text-align: center; }
+          .col-rate { width: 11%; text-align: right; }
+          .col-per { width: 6%; text-align: center; }
+          .col-amt { width: 14%; text-align: right; font-variant-numeric: tabular-nums; }
           .tax-line td {
             padding-top: 4px;
             padding-bottom: 4px;
@@ -822,7 +449,7 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
         </style>
       </head>
       <body>
-        <div class="page-title">TAX INVOICE</div>
+        <div class="page-title">${docTitle}</div>
 
         <div class="invoice-box">
           <div class="top-grid">
@@ -835,8 +462,7 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
                   <div class="company-name">${businessName}</div>
                   <div class="company-meta">
                     ${address}<br/>
-                    <strong>GSTIN/UIN:</strong> ${gstin.toUpperCase()}<br/>
-                    State Name : Karnataka, Code : 29<br/>
+                    ${isGst ? `<strong>GSTIN/UIN:</strong> ${gstin.toUpperCase()}<br/>State Name : Karnataka, Code : 29<br/>` : ""}
                     ${phone ? `Contact : ${phone}<br/>` : ""}
                     ${email ? `E-Mail : ${email}` : ""}
                   </div>
@@ -876,7 +502,7 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
                 <tr>
                   <td colspan="2">
                     <div class="label-muted">Service Category</div>
-                    <div class="meta-val">Spa &amp; Wellness Services (SAC ${sacCode})</div>
+                    <div class="meta-val">${isGst ? `Spa &amp; Wellness Services (SAC ${sacCode})` : "Spa &amp; Wellness Services"}</div>
                   </td>
                 </tr>
               </table>
@@ -887,10 +513,11 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
             <thead>
               <tr>
                 <th class="col-sl">Sl No.</th>
-                <th class="col-desc" style="text-align: left;">Service / Treatment</th>
-                <th class="col-sac">SAC</th>
-                <th class="col-qty">Qty</th>
+                <th class="col-desc" style="text-align: left;">Particulars</th>
+                ${isGst ? `<th class="col-sac">HSN/SAC</th>` : ""}
+                <th class="col-qty">Quantity</th>
                 <th class="col-rate">Rate</th>
+                <th class="col-per">per</th>
                 <th class="col-amt">Amount</th>
               </tr>
             </thead>
@@ -901,43 +528,52 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
                   ? `<tr class="tax-line">
                       <td class="col-sl"></td>
                       <td class="col-desc" style="text-align: right;"><em>Discount</em></td>
-                      <td class="col-sac"></td>
+                      ${isGst ? `<td class="col-sac"></td>` : ""}
                       <td class="col-qty"></td>
                       <td class="col-rate"></td>
+                      <td class="col-per"></td>
                       <td class="col-amt">-${formatINR(invoice.discount)}</td>
                     </tr>`
                   : ""
               }
-              <tr class="tax-line">
-                <td class="col-sl"></td>
-                <td class="col-desc" style="text-align: right;"><strong>Output CGST @ ${halfGstRate}%</strong></td>
-                <td class="col-sac"></td>
-                <td class="col-qty"></td>
-                <td class="col-rate">${halfGstRate}%</td>
-                <td class="col-amt"><strong>${formatINR(cgstAmount)}</strong></td>
-              </tr>
-              <tr class="tax-line">
-                <td class="col-sl"></td>
-                <td class="col-desc" style="text-align: right;"><strong>Output SGST @ ${halfGstRate}%</strong></td>
-                <td class="col-sac"></td>
-                <td class="col-qty"></td>
-                <td class="col-rate">${halfGstRate}%</td>
-                <td class="col-amt"><strong>${formatINR(sgstAmount)}</strong></td>
-              </tr>
+              ${
+                isGst
+                  ? `<tr class="tax-line">
+                      <td class="col-sl"></td>
+                      <td class="col-desc" style="text-align: right;"><strong>Output CGST @ ${halfGstRate}%</strong></td>
+                      <td class="col-sac"></td>
+                      <td class="col-qty"></td>
+                      <td class="col-rate">${halfGstRate}</td>
+                      <td class="col-per">%</td>
+                      <td class="col-amt"><strong>${formatINR(cgstAmount)}</strong></td>
+                    </tr>
+                    <tr class="tax-line">
+                      <td class="col-sl"></td>
+                      <td class="col-desc" style="text-align: right;"><strong>Output SGST @ ${halfGstRate}%</strong></td>
+                      <td class="col-sac"></td>
+                      <td class="col-qty"></td>
+                      <td class="col-rate">${halfGstRate}</td>
+                      <td class="col-per">%</td>
+                      <td class="col-amt"><strong>${formatINR(sgstAmount)}</strong></td>
+                    </tr>`
+                  : ""
+              }
               <tr class="spacer-row">
                 <td class="col-sl"></td>
                 <td class="col-desc"></td>
-                <td class="col-sac"></td>
+                ${isGst ? `<td class="col-sac"></td>` : ""}
                 <td class="col-qty"></td>
                 <td class="col-rate"></td>
+                <td class="col-per"></td>
                 <td class="col-amt"></td>
               </tr>
               <tr class="total-row">
                 <td class="col-sl"></td>
                 <td class="col-desc" style="text-align: right;">Total</td>
-                <td class="col-sac"></td>
+                ${isGst ? `<td class="col-sac"></td>` : ""}
                 <td class="col-qty"></td>
                 <td class="col-rate"></td>
+                <td class="col-per"></td>
                 <td class="col-amt">₹ ${formatINR(grandTotal)}</td>
               </tr>
             </tbody>
@@ -951,7 +587,9 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
             <div class="label-muted" style="font-style: italic;">E. &amp; O.E</div>
           </div>
 
-          <table class="tax-summary">
+          ${
+            isGst
+              ? `<table class="tax-summary">
             <thead>
               <tr>
                 <th rowspan="2" style="width: 16%;">SAC</th>
@@ -991,7 +629,9 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
           <div class="tax-words-bar">
             <span class="label-muted">Tax Amount (in words) : </span>
             <strong>${taxWords}</strong>
-          </div>
+          </div>`
+              : ""
+          }
 
           <div class="bottom-grid">
             <div class="bottom-left">
@@ -999,6 +639,20 @@ export function printA4GstInvoice(invoice: Invoice, settings?: BillingSettings):
               <div class="company-meta">${footerNote}</div>
             </div>
             <div class="bottom-right">
+              ${
+                settings?.bankAccountHolder ||
+                settings?.bankName ||
+                settings?.bankAccountNo ||
+                settings?.bankBranchIfsc
+                  ? `<div style="text-align: left; font-size: 9.5px; line-height: 1.4; margin-bottom: 10px; border-bottom: 1px solid #d4d4d4; padding-bottom: 6px;">
+                      <div style="font-weight: 700; margin-bottom: 2px;">Company's Bank Details</div>
+                      ${settings.bankAccountHolder ? `<div>A/c Holder's Name : <strong>${settings.bankAccountHolder}</strong></div>` : ""}
+                      ${settings.bankName ? `<div>Bank Name : <strong>${settings.bankName}</strong></div>` : ""}
+                      ${settings.bankAccountNo ? `<div>A/c No. : <strong>${settings.bankAccountNo}</strong></div>` : ""}
+                      ${settings.bankBranchIfsc ? `<div>Branch &amp; IFS Code : <strong>${settings.bankBranchIfsc}</strong></div>` : ""}
+                    </div>`
+                  : ""
+              }
               <div class="sign-company">for ${businessName}</div>
               <div class="sign-auth">Authorised Signatory</div>
             </div>
