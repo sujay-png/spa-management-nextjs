@@ -159,8 +159,7 @@ async saveBillingSettings(settings: BillingSettings): Promise<BillingSettings> {
   },
 
   /**
-   * Fetches all invoices. Falls back to generating invoices from live Bookings
-   * if `spa_invoices` table is not yet created.
+   * Fetches all invoices from `spa_invoices` plus any unlinked rows from `Booking`.
    */
   async getInvoices(): Promise<Invoice[]> {
     const profile = await authService.getProfile();
@@ -168,109 +167,115 @@ async saveBillingSettings(settings: BillingSettings): Promise<BillingSettings> {
 
     if (!businessId) return [];
 
-    // 1. Try querying spa_invoices table first
-    try {
-      const { data, error } = await supabase
+    const [invoicesRes, bookingsRes] = await Promise.all([
+      supabase
         .from("spa_invoices")
         .select("*")
         .eq("business_ref", businessId)
-        .order("created_at", { ascending: false });
-
-      if (error) {
-        console.error("spa_invoices getInvoices error:", error);
-      }
-
-      if (!error && data && data.length > 0) {
-        return data.map((row: any) => ({
-          id: String(row.id),
-          businessRef: Number(row.business_ref),
-          bookingId: row.booking_id ? Number(row.booking_id) : undefined,
-          invoiceNumber: row.invoice_number || `INV-${String(row.id).padStart(4, "0")}`,
-          customerName: row.customer_name || "Guest Customer",
-          customerPhone: row.customer_phone || "-",
-          therapist: row.therapist || "-",
-          serviceDate: row.service_date || row.created_at?.split("T")[0],
-          items: Array.isArray(row.items) ? row.items : [],
-          subtotal: Number(row.subtotal) || 0,
-          discount: Number(row.discount) || 0,
-          taxableAmount: Number(row.taxable_amount) || 0,
-          gstRate: Number(row.gst_rate) || 0,
-          cgst: Number(row.cgst) || 0,
-          sgst: Number(row.sgst) || 0,
-          roundOff: Number(row.round_off) || 0,
-          total: Number(row.total) || 0,
-          paymentStatus: (row.payment_status || "unpaid").toLowerCase() as InvoicePaymentStatus,
-          paymentMethod: row.payment_method as PaymentMethod | undefined,
-          paymentRef: row.payment_ref,
-          paidAt: row.paid_at,
-          notes: row.notes,
-          createdAt: row.created_at || new Date().toISOString(),
-        }));
-      }
-    } catch {
-      // Ignore and fallback to Booking records
-    }
-
-    // 2. Fallback: Query live Bookings and project them as invoices
-    try {
-      const { data: bookingsData } = await supabase
+        .order("created_at", { ascending: false }),
+      supabase
         .from("Booking")
         .select("*")
         .eq("business_ref", businessId)
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false }),
+    ]);
 
-      if (bookingsData && bookingsData.length > 0) {
-        return bookingsData.map((b: any, index: number) => {
-          const totalAmount = Number(b.total_amount || b.rate || 2200);
-          const isPaid = (b.payment_status || "").toLowerCase() === "paid";
-          const serviceName = b.services || b.service_name || "Spa Treatment";
-
-          const createdDate = new Date(b.created_at || Date.now());
-          const yr = createdDate.getFullYear();
-          const fy = createdDate.getMonth() >= 3
-            ? `${String(yr).slice(-2)}/${String(yr + 1).slice(-2)}`
-            : `${String(yr - 1).slice(-2)}/${String(yr).slice(-2)}`;
-
-          return {
-            id: `bk-inv-${b.id}`,
-            businessRef: Number(businessId),
-            bookingId: Number(b.id),
-            invoiceNumber: `INV-${fy}-${945 + index}`,
-            customerName: b.customer_ref || b.customer_name || "Customer",
-            customerPhone: b.cust_phno || b.phone || "-",
-            therapist: b.therapist || "-",
-            serviceDate: b.available_slot
-              ? new Date(b.available_slot).toISOString().split("T")[0]
-              : b.created_at
-              ? new Date(b.created_at).toISOString().split("T")[0]
-              : new Date().toISOString().split("T")[0],
-            items: [
-              {
-                description: serviceName,
-                qty: 1,
-                rate: totalAmount,
-                amount: totalAmount,
-              },
-            ],
-            subtotal: totalAmount,
-            discount: 0,
-            taxableAmount: totalAmount,
-            gstRate: 0,
-            cgst: 0,
-            sgst: 0,
-            roundOff: 0,
-            total: totalAmount,
-            paymentStatus: isPaid ? "paid" : "unpaid",
-            paymentMethod: isPaid ? "UPI" : undefined,
-            createdAt: b.created_at || new Date().toISOString(),
-          };
-        });
-      }
-    } catch {
-      // Fallback to empty array
+    if (invoicesRes.error) {
+      console.error("spa_invoices getInvoices error:", invoicesRes.error);
+    }
+    if (bookingsRes.error) {
+      console.error("Booking getInvoices error:", bookingsRes.error);
     }
 
-    return [];
+    const mappedInvoices: Invoice[] = (!invoicesRes.error && invoicesRes.data
+      ? invoicesRes.data
+      : []
+    ).map((row: any) => ({
+      id: String(row.id),
+      businessRef: Number(row.business_ref),
+      bookingId: row.booking_id ? Number(row.booking_id) : undefined,
+      invoiceNumber: row.invoice_number || `INV-${String(row.id).padStart(4, "0")}`,
+      customerName: row.customer_name || "Guest Customer",
+      customerPhone: row.customer_phone || "-",
+      therapist: row.therapist || "-",
+      serviceDate: row.service_date || row.created_at?.split("T")[0],
+      items: Array.isArray(row.items) ? row.items : [],
+      subtotal: Number(row.subtotal) || 0,
+      discount: Number(row.discount) || 0,
+      taxableAmount: Number(row.taxable_amount) || 0,
+      gstRate: Number(row.gst_rate) || 0,
+      cgst: Number(row.cgst) || 0,
+      sgst: Number(row.sgst) || 0,
+      roundOff: Number(row.round_off) || 0,
+      total: Number(row.total) || 0,
+      paymentStatus: (row.payment_status || "unpaid").toLowerCase() as InvoicePaymentStatus,
+      paymentMethod: row.payment_method as PaymentMethod | undefined,
+      paymentRef: row.payment_ref,
+      paidAt: row.paid_at,
+      notes: row.notes,
+      createdAt: row.created_at || new Date().toISOString(),
+    }));
+
+    const linkedBookingIds = new Set<number>(
+      mappedInvoices
+        .map((inv) => inv.bookingId)
+        .filter((id): id is number => typeof id === "number" && !isNaN(id))
+    );
+
+    const unlinkedBookings: Invoice[] = (!bookingsRes.error && bookingsRes.data
+      ? bookingsRes.data
+      : []
+    )
+      .filter((b: any) => !linkedBookingIds.has(Number(b.id)))
+      .map((b: any, index: number) => {
+        const totalAmount = Number(b.total_amount || b.rate || 2200);
+        const isPaid = (b.payment_status || "").toLowerCase() === "paid";
+        const serviceName = b.services || b.service_name || "Spa Treatment";
+
+        const createdDate = new Date(b.created_at || Date.now());
+        const yr = createdDate.getFullYear();
+        const fy = createdDate.getMonth() >= 3
+          ? `${String(yr).slice(-2)}/${String(yr + 1).slice(-2)}`
+          : `${String(yr - 1).slice(-2)}/${String(yr).slice(-2)}`;
+
+        return {
+          id: `bk-inv-${b.id}`,
+          businessRef: Number(businessId),
+          bookingId: Number(b.id),
+          invoiceNumber: `INV-${fy}-${945 + index}`,
+          customerName: b.customer_ref || b.customer_name || "Customer",
+          customerPhone: b.cust_phno || b.phone || "-",
+          therapist: b.therapist || "-",
+          serviceDate: b.available_slot
+            ? new Date(b.available_slot).toISOString().split("T")[0]
+            : b.created_at
+            ? new Date(b.created_at).toISOString().split("T")[0]
+            : new Date().toISOString().split("T")[0],
+          items: [
+            {
+              description: serviceName,
+              qty: 1,
+              rate: totalAmount,
+              amount: totalAmount,
+            },
+          ],
+          subtotal: totalAmount,
+          discount: 0,
+          taxableAmount: totalAmount,
+          gstRate: 0,
+          cgst: 0,
+          sgst: 0,
+          roundOff: 0,
+          total: totalAmount,
+          paymentStatus: isPaid ? "paid" : "unpaid",
+          paymentMethod: isPaid ? "UPI" : undefined,
+          createdAt: b.created_at || new Date().toISOString(),
+        };
+      });
+
+    return [...mappedInvoices, ...unlinkedBookings].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
   },
 
   /**
@@ -406,7 +411,11 @@ async saveBillingSettings(settings: BillingSettings): Promise<BillingSettings> {
     const startSeq = dto.startingInvoiceNumber || 945;
     const invNumber = await this.getNextInvoiceNumber(bRef, prefix, startSeq);
 
-    const invoiceId = dto.existingId || `inv-${Date.now()}`;
+    const existingInvoiceId =
+      dto.existingId && !dto.existingId.startsWith("bk-inv-")
+        ? dto.existingId
+        : undefined;
+    const invoiceId = existingInvoiceId || `inv-${Date.now()}`;
 
     const newInvoice: Invoice = {
       id: invoiceId,
@@ -458,11 +467,11 @@ async saveBillingSettings(settings: BillingSettings): Promise<BillingSettings> {
         notes: dto.notes || null,
       };
 
-      if (dto.existingId) {
+      if (existingInvoiceId) {
         const { error: updateErr } = await supabase
           .from("spa_invoices")
           .update(payload)
-          .eq("id", dto.existingId);
+          .eq("id", existingInvoiceId);
         if (updateErr) {
           console.error("spa_invoices update error:", updateErr);
         }
