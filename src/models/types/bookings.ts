@@ -17,6 +17,7 @@ export interface Booking {
   paymentStatus?: PaymentStatus;
   paymentMethod?: string;
   status: BookingStatus;
+  channel?: string;
   bookingDetails?: string;
 }
 

@@ -132,6 +132,18 @@ export function formatBookingTime(startTime?: string, endTime?: string): string 
   }
 }
 
+function formatBookingChannel(source?: string | null): string {
+  const raw = String(source || "").trim();
+  const s = raw.toLowerCase();
+  if (s === "webapp" || s === "web_app" || s === "web app") {
+    return "Web App";
+  }
+  if (!s || s === "app" || s === "website" || s === "web" || s.includes("iraspa")) {
+    return "Website";
+  }
+  return raw;
+}
+
 export const bookingsService = {
   /**
    * READ: Fetch all bookings from Supabase with invoice link resolution
@@ -364,6 +376,7 @@ export const bookingsService = {
         date: dateStr,
         time: timeStr,
         status: (item.booking_status || item.status || "Pending") as BookingStatus,
+        channel: formatBookingChannel(item.booking_source),
         bookingDetails: item.requirements_booking,
       };
     });
@@ -466,6 +479,7 @@ export const bookingsService = {
       total_amount: dto.totalAmount ?? svcPrice,
       cust_phno: dto.phone?.trim() || null,
       requirements_booking: dto.bookingDetails || null,
+      booking_source: "Web App",
     };
 
     if (businessId) {
@@ -505,6 +519,7 @@ export const bookingsService = {
         : "",
       time: data.confirmed_time || formatBookingTime(data.start_time, data.end_time),
       status: (data.booking_status || "Pending") as BookingStatus,
+      channel: formatBookingChannel(data.booking_source),
     };
   },
 
@@ -611,6 +626,7 @@ export const bookingsService = {
         : "",
       time: data.confirmed_time || formatBookingTime(data.start_time, data.end_time),
       status: (data.booking_status || "Pending") as BookingStatus,
+      channel: formatBookingChannel(data.booking_source),
     };
   },
 

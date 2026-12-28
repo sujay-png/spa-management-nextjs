@@ -233,6 +233,9 @@ export default function BookingsPage() {
                   Therapist
                 </th>
                 <th className="px-6 py-3.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase whitespace-nowrap">
+                  Channel
+                </th>
+                <th className="px-6 py-3.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase whitespace-nowrap">
                   Payment Status
                 </th>
                 <th className="px-6 py-3.5 text-[11px] font-bold tracking-wider text-muted-foreground uppercase whitespace-nowrap">
@@ -246,13 +249,13 @@ export default function BookingsPage() {
             <tbody className="divide-y divide-border">
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-24 text-center text-sm font-medium text-muted-foreground">
+                  <td colSpan={8} className="py-24 text-center text-sm font-medium text-muted-foreground">
                     Loading appointments from database...
                   </td>
                 </tr>
               ) : paginatedBookings.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-24 text-center text-sm font-medium text-muted-foreground">
+                  <td colSpan={8} className="py-24 text-center text-sm font-medium text-muted-foreground">
                     <p className="font-semibold text-foreground">No bookings found</p>
                     <p className="text-xs text-muted-foreground mt-1">
                       Go to the Services menu to select treatments and create an appointment.
@@ -300,7 +303,20 @@ export default function BookingsPage() {
                         {booking.therapist}
                       </td>
 
-                      {/* 5. Payment Status */}
+                      {/* 5. Channel */}
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold border ${
+                            booking.channel === "Website"
+                              ? "bg-sky-50 text-sky-700 border-sky-200"
+                              : "bg-secondary text-foreground border-border"
+                          }`}
+                        >
+                          {booking.channel || "Web App"}
+                        </span>
+                      </td>
+
+                      {/* 6. Payment Status */}
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span
                           className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold border ${
