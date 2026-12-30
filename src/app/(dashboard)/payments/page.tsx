@@ -50,6 +50,8 @@ export default function PaymentsPage() {
   const [statusFilter, setStatusFilter] = useState<"All" | "Paid" | "Unpaid">("All");
   const [methodFilter, setMethodFilter] = useState<"All" | PaymentMethod>("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 8;
 
   // Dialogs
   const [isNewBillOpen, setIsNewBillOpen] = useState(false);
@@ -127,6 +129,16 @@ export default function PaymentsPage() {
       return true;
     });
   }, [invoices, periodFilter, statusFilter, methodFilter, searchQuery, mounted]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [periodFilter, statusFilter, methodFilter, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
+  const paginatedInvoices = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredInvoices.slice(start, start + pageSize);
+  }, [filteredInvoices, currentPage]);
 
   const handleRowClick = (inv: Invoice) => {
     if (inv.paymentStatus === "unpaid") {
@@ -356,7 +368,7 @@ export default function PaymentsPage() {
                   </td>
                 </tr>
               ) : (
-                filteredInvoices.map((inv) => {
+                paginatedInvoices.map((inv) => {
                   const dateStr =
                     mounted && inv.createdAt
                       ? new Date(inv.createdAt).toLocaleDateString("en-IN", {
@@ -422,6 +434,46 @@ export default function PaymentsPage() {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Pagination Footer */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-border px-6 py-4 text-xs text-muted-foreground">
+          <span>
+            Showing{" "}
+            {filteredInvoices.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}
+            -
+            {Math.min(currentPage * pageSize, filteredInvoices.length)} of{" "}
+            {filteredInvoices.length} entries
+          </span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              className={`rounded-full border border-border px-3.5 py-1 text-xs font-medium transition-colors ${
+                currentPage <= 1
+                  ? "opacity-50 cursor-not-allowed text-muted-foreground"
+                  : "text-foreground hover:bg-muted cursor-pointer"
+              }`}
+            >
+              Previous
+            </button>
+            <span className="text-xs font-medium text-foreground">
+              Page {currentPage} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              className={`rounded-full border border-border px-3.5 py-1 text-xs font-medium transition-colors ${
+                currentPage >= totalPages
+                  ? "opacity-50 cursor-not-allowed text-muted-foreground"
+                  : "text-foreground hover:bg-muted cursor-pointer"
+              }`}
+            >
+              Next
+            </button>
+          </div>
         </div>
       </div>
 
